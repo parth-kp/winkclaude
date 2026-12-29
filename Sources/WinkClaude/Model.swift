@@ -12,7 +12,7 @@ final class Model: ObservableObject {
     @Published var settingsOpen = false
     @Published var showsResting = false
 
-    let light: Light
+    let light: Light, updater = Updater()
     var onChange: () -> Void = {}
     private(set) var mood = Mood.idle, moodStart = Light.now
     private var glowUntil = 0.0, source: DispatchSourceRead?, timer: Timer?, later: DispatchWorkItem?, awake: IOPMAssertionID?
@@ -26,11 +26,17 @@ final class Model: ObservableObject {
         self.light = light
         self.board = board
         mood = board.mood
-        store.register(defaults: ["light": true, "smooth": true])
+        store.register(defaults: ["light": true, "smooth": true, "update": true, "signals": [Mood.working, .needs, .done, .failed].map(\.rawValue)])
     }
 
     var on: Bool { get { store.bool(forKey: "light") } set { set("light", newValue) } }
     var smooth: Bool { get { store.bool(forKey: "smooth") } set { set("smooth", newValue) } }
+    var updatesItself: Bool { get { store.bool(forKey: "update") } set { objectWillChange.send(); store.set(newValue, forKey: "update") } }
+    /// Which signals the light and the menu bar show.
+    var signals: Set<Mood> {
+        get { Set((store.array(forKey: "signals") as? [Int] ?? []).compactMap(Mood.init)) }
+        set { objectWillChange.send(); store.set(newValue.map(\.rawValue).sorted(), forKey: "signals"); settle(force: true) }
+    }
     var staysAwake: Bool { get { store.bool(forKey: "awake") } set { set("awake", newValue) } }
     var welcomed: Bool { get { store.bool(forKey: "welcomed") } set { store.set(newValue, forKey: "welcomed") } }
     private func set(_ k: String, _ v: Bool) { objectWillChange.send(); store.set(v, forKey: k); settle(force: true) }
@@ -142,8 +148,7 @@ final class Model: ObservableObject {
     private func settle(force: Bool = false) {
         later?.cancel()
         let t = Light.now
-        let failing = board.sessions.contains { $0.mood == .failed && Date().timeIntervalSince($0.since) < 120 }
-        let next: Mood = board.count(.needs) > 0 ? .needs : failing ? .failed : t < glowUntil ? .done : board.count(.working) > 0 ? .working : .idle
+        let next = board.signal(signals, glowing: t < glowUntil)
         if next == .done || next == .failed {
             let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.settle() } }
             later = w

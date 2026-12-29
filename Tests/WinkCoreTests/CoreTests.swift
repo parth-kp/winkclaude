@@ -131,6 +131,15 @@ private let mine = """
         #expect(b.mood == .needs)
         #expect(b.count(.working) == 1)
     }
+    @Test func signalsCanBeSwitchedOff() {
+        let b = play([s("UserPromptSubmit", "a"), s("PermissionRequest", "b", tool: "Bash"), s("StopFailure", "c")]), all: Set<Mood> = [.working, .needs, .done, .failed]
+        #expect(b.signal(all, glowing: true, after(3)) == .needs)
+        #expect(b.signal(all.subtracting([.needs]), glowing: true, after(3)) == .failed)
+        #expect(b.signal([.done, .working], glowing: true, after(3)) == .done)
+        #expect(b.signal([.done, .working], glowing: false, after(3)) == .working)
+        #expect(b.signal([.done], glowing: false, after(3)) == .idle)
+        #expect(b.signal(all.subtracting([.needs]), glowing: false, after(300)) == .working)
+    }
     @Test func notesFindSessionsAndAnswers() {
         var b = Board()
         func note(_ st: String, _ at: Double, pid: Int32 = 5) -> Board.Note { .init(id: "a", cwd: "/x/y", name: "n", pid: pid, status: st, at: after(at)) }

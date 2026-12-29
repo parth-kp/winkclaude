@@ -48,6 +48,14 @@ public struct Board {
     public var mood: Mood { sessions.map(\.mood).max() ?? .idle }
     public func count(_ m: Mood) -> Int { sessions.count { $0.mood == m } }
 
+    /// The one signal to show, out of those that are switched on.
+    public func signal(_ on: Set<Mood>, glowing: Bool, _ now: Date = Date()) -> Mood {
+        if on.contains(.needs), count(.needs) > 0 { return .needs }
+        if on.contains(.failed), sessions.contains(where: { $0.mood == .failed && now.timeIntervalSince($0.since) < 120 }) { return .failed }
+        if on.contains(.done), glowing { return .done }
+        return on.contains(.working) && count(.working) > 0 ? .working : .idle
+    }
+
     private mutating func change(_ id: String, _ now: Date, _ f: (inout Session) -> Void) {
         if !sessions.contains(where: { $0.id == id }) { sessions.append(Session(id: id, since: now)) }
         let i = sessions.firstIndex { $0.id == id }!, was = sessions[i].mood

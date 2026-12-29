@@ -24,7 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationDidFinishLaunching(_: Notification) {
         let me = NSRunningApplication.current
-        if let id = me.bundleIdentifier, let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != me }) {
+        // A test copy with a folder of its own may run beside the real app.
+        if ProcessInfo.processInfo.environment["WINK_HOME"] == nil, let id = me.bundleIdentifier, let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != me }) {
             other.activate()
             exit(0)
         }
@@ -46,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         w.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model.light.rest() } }
         w.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model.wake() } }
         model.start()
+        model.updater.isIdle = { [weak self] in self.map { !$0.popover.isShown && $0.welcome == nil && $0.model.mood != .needs } ?? false }
+        model.updater.start()
         registerShortcut()
         updateIcon()
         if !model.welcomed { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.openWelcome() } }

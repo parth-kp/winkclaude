@@ -13,7 +13,7 @@ Your Caps Lock light breathes while Claude Code works, winks when it has a quest
 ![Mac](https://img.shields.io/badge/macOS-14_or_later-0B9A54?style=flat-square&logo=apple&logoColor=white)
 ![Works with](https://img.shields.io/badge/works_with-Claude_Code-0B9A54?style=flat-square)
 ![Size](https://img.shields.io/badge/download-under_3_MB-3F5A4E?style=flat-square)
-![Offline](https://img.shields.io/badge/goes_online-never-3F5A4E?style=flat-square)
+![Private](https://img.shields.io/badge/tracking-none-3F5A4E?style=flat-square)
 
 **[Download](https://github.com/parth-kp/winkclaude/releases/latest/download/WinkClaude.dmg)** ·
 [The signals](#-the-signals) ·
@@ -44,6 +44,8 @@ Your Caps Lock light breathes while Claude Code works, winks when it has a quest
 | <img src="docs/assets/failed.svg" alt="One long flash, then two short ones" width="176"> | **One long, two short.** Something went wrong. |
 
 </div>
+
+Don't need them all? Switch any signal on or off in **Settings**.
 
 ## 📦 Get started
 
@@ -114,7 +116,7 @@ Your typing isn't affected. With Caps Lock on, the light goes back to its normal
 
 ## 🔒 Your work stays yours
 
-- **It never goes online.** No account, no tracking, not even an update check.
+- **It stays on your Mac.** No account and no tracking. WinkClaude only goes online to check GitHub for a new version once a day, and you can switch that off.
 - **It keeps nothing.** WinkClaude notices when a session starts, works, asks or finishes. Your prompts, your commands and Claude's answers are never saved.
 - **It's easy to undo.** Connecting adds a few lines to Claude Code's settings and saves a backup first. **Settings → Disconnect** takes them out again.
 
@@ -136,7 +138,7 @@ That's how it finds the right tab when you click a session. If you say no, it st
 The light part, yes. Apple doesn't document how to control it. The menu bar would carry on working.
 
 **How do I update?**
-Download the new version and drag it to Applications again. Your settings are kept.
+WinkClaude updates itself when you aren't using it, and only installs updates signed by us. To get one right away, open **Settings** and click **Check**. If you have version 1.0.0, install this one by hand first. Your settings are kept.
 
 **How do I remove it?**
 Click **Disconnect** in Settings, quit WinkClaude, then move it to the Trash.

@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 import Testing
 @testable import WinkClaude
@@ -77,9 +78,9 @@ import Testing
                         .environment(\.colorScheme, dark ? .dark : .light).compositingGroup().shadow(color: .black.opacity(0.4), radius: 18, y: 10).padding(.trailing, 26)
                     Spacer(minLength: 0)
                 }
-                .frame(width: 400, height: 500)
+                .frame(width: 400, height: page ? 700 : 500)
                 .background(LinearGradient(colors: [Color(red: 0.05, green: 0.2, blue: 0.14), Color(red: 0.13, green: 0.47, blue: 0.32)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 400, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
+                let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 400, height: page ? 700 : 500), styleMask: [.borderless], backing: .buffered, defer: false)
                 w.isReleasedWhenClosed = false
                 w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 let host = NSHostingView(rootView: v)
@@ -87,8 +88,8 @@ import Testing
                 w.orderBack(nil)
                 try await Task.sleep(for: .milliseconds(700))
                 while !(0.05...0.1).contains((Light.now - m.moodStart).truncatingRemainder(dividingBy: 1.5)) { try await Task.sleep(for: .milliseconds(5)) }
-                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 1500, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-                rep.size = NSSize(width: 400, height: 500)
+                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: page ? 2100 : 1500, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                rep.size = NSSize(width: 400, height: page ? 700 : 500)
                 host.cacheDisplay(in: host.bounds, to: rep)
                 try rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("\(page ? "settings" : "sessions")-\(dark ? "dark" : "light").png"))
                 w.close()
@@ -119,4 +120,13 @@ import Testing
 @Test(.enabled(if: ProcessInfo.processInfo.environment["WINK_CONNECT"] != nil)) func connectHere() throws {
     let d = URL(fileURLWithPath: ProcessInfo.processInfo.environment["WINK_CONNECT"]!)
     try Setup(settings: d.appendingPathComponent("settings.json"), helper: Place.helper).connect()
+}
+
+@Test func onlySignedUpdatesAreTrusted() throws {
+    let k = Curve25519.Signing.PrivateKey(), pub = k.publicKey.rawRepresentation.base64EncodedString()
+    let payload = #"{"mac":{"build":3,"sha256":"ab","url":"https://example.com/a.dmg","version":"1.2.0"}}"#
+    func sealed(_ p: String) throws -> Data { try JSONSerialization.data(withJSONObject: ["payload": p, "sig": k.signature(for: Data(payload.utf8)).base64EncodedString()]) }
+    #expect(try Updater.open(sealed(payload), key: pub).build == 3)
+    #expect(throws: Updater.Problem.self) { try Updater.open(sealed(payload.replacingOccurrences(of: "example", with: "evil")), key: pub) }
+    #expect(throws: Updater.Problem.self) { try Updater.open(sealed(payload)) }
 }

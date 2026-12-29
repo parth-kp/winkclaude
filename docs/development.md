@@ -9,6 +9,15 @@ python3 scripts/music.py    # the intro's sound (needs numpy)
 WINK_PICTURES=/some/folder WINK_FILM=1 swift test --filter Pictures   # draws the intro and panel
 ```
 
+## Making a release
+
+`$KEYS` is a private folder with `update-key.txt`, `mac-signing.p12` and `mac-signing-password.txt`. Losing the first means installed apps can no longer update themselves.
+
+1. Raise the version and build number in `scripts/build.sh`.
+2. `WINK_KEYS="$KEYS" scripts/build.sh`
+3. `swift scripts/update-manifest.swift "$KEYS/update-key.txt" v1.1.0 dist/WinkClaude.dmg 1.1.0 2 dist/update.json`
+4. Upload both `WinkClaude.dmg` and `update.json`. Every release needs both.
+
 ## How it works
 
 - `WinkHook` is a tiny helper that Claude Code runs on its hook events. It sends a short message to the app over a local socket: the event, session, folder, tool name and file name. If the app isn't running, it exits at once.

@@ -56,6 +56,7 @@ struct Panel: View {
     private var line: String {
         if !model.connected { return "Not connected yet" }
         if !model.on { return "Caps Lock light is off" }
+        if model.board.mood != .idle, model.board.mood != .done, model.mood < model.board.mood { return "This signal is off in Settings" }
         return switch model.board.mood {
         case .needs: "Winking until you answer"
         case .working: "Breathing on your Caps Lock key"
@@ -164,6 +165,15 @@ struct Panel: View {
     private var settings: some View {
         VStack(spacing: 10) {
             card {
+                signal(.working, "Claude is working", "Breathes softly")
+                Divider()
+                signal(.needs, "Claude needs you", "Winks twice until you answer")
+                Divider()
+                signal(.done, "Claude has finished", "One long glow")
+                Divider()
+                signal(.failed, "Something went wrong", "One long, two short")
+            }
+            card {
                 line("Caps Lock light", model.light.available ? "⌃⌥L turns it on and off anywhere" : "This Mac’s keyboard light isn’t available. The menu bar shows the same signals.") { toggle("Caps Lock light", \.on) }
                 if model.light.available {
                     Divider()
@@ -179,12 +189,24 @@ struct Panel: View {
                     Button(model.connected ? "Disconnect" : "Connect") { model.connected ? model.disconnect() : model.connect() }.controlSize(.small)
                 }
             }
+            card {
+                line("Update automatically", "Checks GitHub once a day") { toggle("Update automatically", \.updatesItself) }
+                Divider()
+                UpdateRow(updater: model.updater)
+            }
             HStack {
                 Button("Watch intro", action: intro)
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }
             .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 2)
+        }
+    }
+
+    private func signal(_ m: Mood, _ title: String, _ note: String) -> some View {
+        line(title, note) {
+            Toggle(title, isOn: Binding(get: { model.signals.contains(m) }, set: { if $0 { model.signals.insert(m) } else { model.signals.remove(m) } }))
+                .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Tint.light)
         }
     }
 
@@ -205,7 +227,35 @@ struct Panel: View {
             Spacer()
             end()
         }
-        .padding(.vertical, 9).frame(minHeight: 44)
+        .padding(.vertical, 7).frame(minHeight: 40)
+    }
+}
+
+private struct UpdateRow: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Version \(updater.version)").font(.system(size: 13))
+                if let note { Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer()
+            if case .ready = updater.state { Button("Update") { updater.install() }.controlSize(.small) } else {
+                Button("Check") { updater.check() }.controlSize(.small).disabled(updater.state == .checking)
+            }
+        }
+        .padding(.vertical, 7).frame(minHeight: 40)
+    }
+
+    private var note: String? {
+        switch updater.state {
+        case .idle: nil
+        case .checking: "Checking…"
+        case .current: "You have the newest version"
+        case .ready(let v): "Version \(v) is ready"
+        case .failed(let why): why
+        }
     }
 }
 
