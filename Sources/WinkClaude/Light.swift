@@ -20,8 +20,8 @@ final class Light: @unchecked Sendable {
     private var keys: [IOHIDServiceClient] = [], last = ""
     let available: Bool
 
-    init(real: Bool = true) {
-        available = !(real ? Self.find(client) : []).isEmpty
+    init(real: Bool = true, pretend: Bool = false) {
+        available = pretend || !(real ? Self.find(client) : []).isEmpty
         guard real else { return }
         keys = Self.find(client)
         put("Auto")

@@ -18,10 +18,13 @@ import Testing
     private var board: Board {
         var b = Board()
         let now = Date()
-        func s(_ e: String, _ id: String, _ dir: String, _ tool: String? = nil, _ detail: String? = nil, ago: Double) { b.take(Signal(event: e, session: id, cwd: "/Users/me/" + dir, tool: tool, detail: detail), now.addingTimeInterval(-ago)) }
-        s("UserPromptSubmit", "1", "twining", ago: 754); s("PreToolUse", "1", "twining", "Edit", "Listener.kt", ago: 4)
-        s("UserPromptSubmit", "2", "rate-import", ago: 90); s("PermissionRequest", "2", "rate-import", "Bash", ago: 32)
-        s("Stop", "3", "portfolio", ago: 260); s("SessionStart", "4", "notes", ago: 9000); s("StopFailure", "5", "docs-site", ago: 700)
+        let all: [(String, String, String, [(String, String?, String?, Double)], Double)] = [
+            ("1", "twining", "Pair two phones directly", [("UserPromptSubmit", nil, nil, 754), ("PreToolUse", "Edit", "Listener.kt", 4)], 4),
+            ("2", "weather-app", "Add a rain radar to the home screen", [("UserPromptSubmit", nil, nil, 90), ("PermissionRequest", "Bash", nil, 32)], 32),
+            ("3", "portfolio", "New photo gallery", [("UserPromptSubmit", nil, nil, 500), ("Stop", nil, nil, 260)], 260),
+            ("4", "notes", "Reading list for January", [], 9000), ("5", "recipes", "Fix the serving size slider", [], 21000), ("6", "home-server", "Nightly backup script", [], 100000)]
+        for (id, dir, _, events, _) in all { for (e, tool, file, ago) in events { b.take(Signal(event: e, session: id, cwd: "/Users/me/" + dir, tool: tool, detail: file), now.addingTimeInterval(-ago)) } }
+        b.take(all.map { .init(id: $0.0, cwd: "/Users/me/" + $0.1, name: $0.2, pid: 1, status: nil, at: now.addingTimeInterval(-$0.4)) }, alive: { _ in true }, now)
         return b
     }
 
@@ -52,6 +55,52 @@ import Testing
         try await Task.sleep(for: .milliseconds(300))
         #expect(show.phase == .done && !m.demo)
         w.close()
+    }
+
+    /// Pictures for the README. Real controls only draw inside a window, so this uses one off the edge of the screen.
+    @Test func readme() async throws {
+        _ = NSApplication.shared
+        for dark in [true, false] {
+            for page in [false, true] {
+                let m = Model(light: Light(real: false, pretend: true), board: board, connected: true)
+                m.settingsOpen = page
+                m.showsResting = true
+                let key = Image(nsImage: KeyIcon.menuBar[7]).renderingMode(.template)
+                let v = VStack(alignment: .trailing, spacing: 7) {
+                    HStack(spacing: 16) {
+                        Spacer()
+                        key.padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.22), in: .rect(cornerRadius: 5))
+                        Image(systemName: "wifi"); Image(systemName: "battery.75percent"); Text("9:41")
+                    }
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(.white).padding(.horizontal, 16).frame(height: 28).background(.black.opacity(0.28))
+                    Panel(model: m) {}.background(dark ? Color(white: 0.15) : Color(white: 0.94), in: .rect(cornerRadius: 16))
+                        .environment(\.colorScheme, dark ? .dark : .light).compositingGroup().shadow(color: .black.opacity(0.4), radius: 18, y: 10).padding(.trailing, 26)
+                    Spacer(minLength: 0)
+                }
+                .frame(width: 400, height: 500)
+                .background(LinearGradient(colors: [Color(red: 0.05, green: 0.2, blue: 0.14), Color(red: 0.13, green: 0.47, blue: 0.32)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 400, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false
+                w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                let host = NSHostingView(rootView: v)
+                w.contentView = host
+                w.orderBack(nil)
+                try await Task.sleep(for: .milliseconds(700))
+                while !(0.05...0.1).contains((Light.now - m.moodStart).truncatingRemainder(dividingBy: 1.5)) { try await Task.sleep(for: .milliseconds(5)) }
+                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 1500, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                rep.size = NSSize(width: 400, height: 500)
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("\(page ? "settings" : "sessions")-\(dark ? "dark" : "light").png"))
+                w.close()
+            }
+        }
+        let m = Model(light: Light(real: false)), show = Show(model: m, calm: false)
+        try FileManager.default.createDirectory(at: out.appendingPathComponent("film"), withIntermediateDirectories: true)
+        for i in 0..<(ProcessInfo.processInfo.environment["WINK_FILM"] == nil ? 0 : 198) {
+            try save(Welcome(model: m, show: show) {}, String(format: "film/%03d", i))
+            for _ in 0..<3 { show.advance(1 / 60) }
+        }
+        show.end()
     }
 
     @Test func panel() throws {

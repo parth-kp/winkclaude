@@ -2,7 +2,7 @@
 # Builds dist/WinkClaude.app and dist/WinkClaude.dmg for Apple silicon and Intel.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=${WINK_VERSION:-0.1.0}
+version=${WINK_VERSION:-1.0.0}
 app=dist/WinkClaude.app
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -30,11 +30,15 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>WinkClaude uses this to take you to the right terminal tab when you click a session.</string>
 </dict></plist>
 PLIST
 codesign --force --sign - --identifier app.winkclaude.mac.hook "$app/Contents/MacOS/wink-hook"
 codesign --force --sign - --identifier app.winkclaude.mac "$app"
 codesign --verify --strict --deep "$app"
 mkdir "$work/dmg"; cp -R "$app" "$work/dmg/"; ln -s /Applications "$work/dmg/Applications"
+cp "dmg/If macOS blocks WinkClaude.txt" "$work/dmg/"
+cp dmg/DS_Store "$work/dmg/.DS_Store"
+cp dmg/background.tiff "$work/dmg/.background.tiff"
 hdiutil create -quiet -volname WinkClaude -srcfolder "$work/dmg" -format ULFO -ov dist/WinkClaude.dmg
 du -sh "$app" dist/WinkClaude.dmg

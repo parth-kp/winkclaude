@@ -1,0 +1,16 @@
+IF MACOS BLOCKS WINKCLAUDE
+
+WinkClaude isn't notarized by Apple, so macOS may stop it the first time.
+First drag WinkClaude to Applications. Then use either way below, once.
+
+Option 1: System Settings
+  1. Open WinkClaude, then close the warning.
+  2. Go to System Settings > Privacy & Security.
+  3. Scroll down and click Open Anyway.
+
+Option 2: Terminal
+  Paste this line and press Return:
+
+  xattr -dr com.apple.quarantine /Applications/WinkClaude.app && open /Applications/WinkClaude.app
+
+Only do this for a copy you downloaded from the WinkClaude releases page.

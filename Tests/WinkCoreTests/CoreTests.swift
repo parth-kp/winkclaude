@@ -136,6 +136,7 @@ private let mine = """
         func note(_ st: String, _ at: Double, pid: Int32 = 5) -> Board.Note { .init(id: "a", cwd: "/x/y", name: "n", pid: pid, status: st, at: after(at)) }
         b.take([note("busy", -60)], alive: { _ in true }, t0)
         #expect(b.mood == .working)
+        #expect(b.sessions[0].title == "n")
         b.take(s("PermissionRequest", tool: "Bash"), after(1))
         b.take([note("busy", 0.9)], alive: { _ in true }, after(2)); #expect(b.mood == .needs)
         b.take([note("busy", 5)], alive: { _ in true }, after(6)); #expect(b.mood == .working)

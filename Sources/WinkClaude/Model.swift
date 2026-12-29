@@ -10,6 +10,7 @@ final class Model: ObservableObject {
     @Published private(set) var connected = false
     @Published var problem: String?
     @Published var settingsOpen = false
+    @Published var showsResting = false
 
     let light: Light
     var onChange: () -> Void = {}
@@ -20,9 +21,11 @@ final class Model: ObservableObject {
     /// The intro borrows the light.
     var demo = false { didSet { if demo != oldValue { settle(force: true) } } }
 
-    init(light: Light = Light(), board: Board = Board()) {
+    init(light: Light = Light(), board: Board = Board(), connected: Bool = false) {
+        self.connected = connected
         self.light = light
         self.board = board
+        mood = board.mood
         store.register(defaults: ["light": true, "smooth": true])
     }
 
@@ -164,22 +167,79 @@ final class Model: ObservableObject {
         } else if !yes, let id = awake { IOPMAssertionRelease(id); awake = nil }
     }
 
-    /// Brings the app that a session is running in to the front.
+    /// Goes to the terminal tab a session is in, or at least to its app.
     func open(_ s: Board.Session) {
-        guard var pid = s.pid else { return }
+        guard var pid = s.pid, let first = info(pid) else { return }
+        let tty = first.e_tdev != UInt32.max ? devname(dev_t(bitPattern: first.e_tdev), S_IFCHR).map { "/dev/" + String(cString: $0) } : nil
         for _ in 0..<12 where pid > 1 {
-            if let a = NSRunningApplication(processIdentifier: pid), a.activationPolicy == .regular { a.activate(); return }
-            var i = proc_bsdinfo()
-            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 else { return }
+            var path = [CChar](repeating: 0, count: 4096)
+            proc_pidpath(pid, &path, UInt32(path.count))
+            // iTerm runs its shells from a helper that isn't part of the app.
+            let iterm = String(cString: path).contains("/iTermServer")
+            if let a = iterm ? NSRunningApplication.runningApplications(withBundleIdentifier: "com.googlecode.iterm2").first : NSRunningApplication(processIdentifier: pid), a.activationPolicy == .regular {
+                a.activate()
+                if let tty { select(tty, in: a.bundleIdentifier) }
+                return
+            }
+            guard let i = info(pid) else { return }
             pid = Int32(i.pbi_ppid)
         }
     }
 
+    private func info(_ pid: Int32) -> proc_bsdinfo? {
+        var i = proc_bsdinfo()
+        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 ? i : nil
+    }
+
+    private func select(_ tty: String, in app: String?) {
+        let script: String
+        switch app {
+        case "com.googlecode.iterm2":
+            script = """
+            tell application id "com.googlecode.iterm2"
+              repeat with w in windows
+                repeat with t in tabs of w
+                  repeat with s in sessions of t
+                    if tty of s is "\(tty)" then
+                      select w
+                      select t
+                      select s
+                      return
+                    end if
+                  end repeat
+                end repeat
+              end repeat
+            end tell
+            """
+        case "com.apple.Terminal":
+            script = """
+            tell application id "com.apple.Terminal"
+              repeat with w in windows
+                repeat with t in tabs of w
+                  if tty of t is "\(tty)" then
+                    set selected of t to true
+                    set index of w to 1
+                    return
+                  end if
+                end repeat
+              end repeat
+            end tell
+            """
+        default: return
+        }
+        // In a process of its own, so macOS asking for permission can't freeze the light or the panel.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", script]
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+    }
+
     var summary: String {
         let n = board.count(.needs), w = board.count(.working)
-        if n > 0 { return n == 1 ? "\(board.sessions.first { $0.mood == .needs }!.project) needs you" : "\(n) sessions need you" }
+        if n > 0 { return n == 1 ? "Claude needs you" : "\(n) sessions need you" }
         if w > 0 { return w == 1 ? "Claude is working" : "\(w) sessions are working" }
-        if board.count(.failed) > 0 { return "A session stopped by an error" }
-        return board.count(.done) > 0 ? "All done" : "Nothing running"
+        if board.count(.failed) > 0 { return "Something went wrong" }
+        return board.count(.done) > 0 ? "All done" : "All quiet"
     }
 }

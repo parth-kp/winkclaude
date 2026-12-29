@@ -4,17 +4,20 @@ import Foundation
 public struct Board {
     public struct Session: Identifiable, Equatable {
         public let id: String
-        public var cwd = "", name: String?, mood = Mood.idle, since: Date, turn: Date?, tool: String?, detail: String?, pid: Int32?
+        public var cwd = "", name: String?, mood = Mood.idle, since: Date, turn: Date?, last: Date, tool: String?, detail: String?, pid: Int32?
         /// Who is waiting for an answer: "" is the main agent, anything else a helper it started.
         var waiting: Set<String> = []
 
-        init(id: String, since: Date) { self.id = id; self.since = since }
+        init(id: String, since: Date) { self.id = id; self.since = since; last = since }
 
         public var project: String { cwd.isEmpty ? "Claude Code" : (cwd as NSString).lastPathComponent }
 
+        /// Claude Code names a session after what it is about, which says far more than its folder.
+        public var title: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? project }
+
         public var doing: String {
             switch mood {
-            case .idle: return "Ready"
+            case .idle: return "Resting"
             case .done: return "Finished"
             case .failed: return "Stopped by an error"
             case .needs: return tool == "AskUserQuestion" ? "Has a question for you" : tool == "ExitPlanMode" ? "Has a plan for you to read" : "Needs your OK"
@@ -58,6 +61,7 @@ public struct Board {
         change(s.session, now) { x in
             if !s.cwd.isEmpty, x.cwd.isEmpty || s.event == "SessionStart" { x.cwd = s.cwd }
             if let p = s.pid { x.pid = p }
+            x.last = now
             func rest(_ m: Mood) { x.mood = m; x.waiting = []; x.tool = nil; x.detail = nil; x.turn = nil }
             func ask() { x.waiting.insert(who); x.mood = .needs; x.tool = s.tool; x.detail = nil }
             func work() {
@@ -87,6 +91,7 @@ public struct Board {
         for n in notes where alive(n.pid) {
             change(n.id, now) { x in
                 x.pid = n.pid; x.name = n.name
+                if x.mood == .idle, n.at.timeIntervalSince1970 > 0 { x.last = n.at }
                 if x.cwd.isEmpty { x.cwd = n.cwd }
                 // Hooks are quicker, so a note only counts once it is clearly newer.
                 guard n.at > x.since.addingTimeInterval(0.3) || (x.mood == .idle && x.turn == nil) else { return }
