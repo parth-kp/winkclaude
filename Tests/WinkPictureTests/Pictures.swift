@@ -152,3 +152,21 @@ import Testing
     #expect(told == 4 && p.appearance == nil)
     p.close(); w.close()
 }
+
+/// WINK_OPEN=<pid>,<pid> checks that running sessions lead back to their terminal. WINK_CLICK=<pid> also goes there.
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["WINK_OPEN"] != nil)) func sessionsLeadToTheirTerminal() async throws {
+    _ = NSApplication.shared
+    let env = ProcessInfo.processInfo.environment
+    for pid in env["WINK_OPEN"]!.split(separator: ",").compactMap({ Int32($0) }) {
+        let h = try #require(Model.home(of: pid))
+        print("found", pid, h.app.bundleIdentifier ?? "?", h.tty ?? "no tab")
+        #expect(h.tty != nil)
+    }
+    guard let me = env["WINK_CLICK"].flatMap({ Int32($0) }) else { return }
+    var b = Board()
+    b.take([.init(id: "x", cwd: "/tmp", name: nil, pid: me, status: "busy", at: Date())], alive: { _ in true })
+    let m = Model(light: Light(real: false), board: b)
+    m.open(b.sessions[0])
+    try await Task.sleep(for: .seconds(2))
+    #expect(m.problem == nil)
+}

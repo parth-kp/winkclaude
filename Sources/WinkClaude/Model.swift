@@ -183,31 +183,34 @@ final class Model: ObservableObject {
 
     /// Goes to the terminal tab a session is in, or at least to its app.
     func open(_ s: Board.Session) {
-        guard var pid = s.pid, let first = info(pid) else { return }
-        let tty = first.e_tdev != UInt32.max ? devname(dev_t(bitPattern: first.e_tdev), S_IFCHR).map { "/dev/" + String(cString: $0) } : nil
+        guard let pid = s.pid, let (app, tty) = Self.home(of: pid) else { return problem = "WinkClaude couldn’t find the window for this session." }
+        problem = nil
+        NSApp.yieldActivation(to: app)
+        app.activate()
+        if let tty { select(tty, in: app) }
+    }
+
+    static func home(of session: Int32) -> (app: NSRunningApplication, tty: String?)? {
+        var i = proc_bsdinfo(), pid = session
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 else { return nil }
+        let tty = i.e_tdev != UInt32.max ? devname(dev_t(bitPattern: i.e_tdev), S_IFCHR).map { "/dev/" + String(cString: $0) } : nil
         for _ in 0..<12 where pid > 1 {
             var path = [CChar](repeating: 0, count: 4096)
             proc_pidpath(pid, &path, UInt32(path.count))
             // iTerm runs its shells from a helper that isn't part of the app.
             let iterm = String(cString: path).contains("/iTermServer")
-            if let a = iterm ? NSRunningApplication.runningApplications(withBundleIdentifier: "com.googlecode.iterm2").first : NSRunningApplication(processIdentifier: pid), a.activationPolicy == .regular {
-                a.activate()
-                if let tty { select(tty, in: a.bundleIdentifier) }
-                return
-            }
-            guard let i = info(pid) else { return }
-            pid = Int32(i.pbi_ppid)
+            if let a = iterm ? NSRunningApplication.runningApplications(withBundleIdentifier: "com.googlecode.iterm2").first : NSRunningApplication(processIdentifier: pid), a.activationPolicy == .regular { return (a, tty) }
+            // Terminals start shells through `login`, which belongs to root, and only the short form may be read for that.
+            var up = proc_bsdshortinfo()
+            guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &up, Int32(MemoryLayout<proc_bsdshortinfo>.size)) > 0 else { return nil }
+            pid = Int32(up.pbsi_ppid)
         }
+        return nil
     }
 
-    private func info(_ pid: Int32) -> proc_bsdinfo? {
-        var i = proc_bsdinfo()
-        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 ? i : nil
-    }
-
-    private func select(_ tty: String, in app: String?) {
+    private func select(_ tty: String, in app: NSRunningApplication) {
         let script: String
-        switch app {
+        switch app.bundleIdentifier {
         case "com.googlecode.iterm2":
             script = """
             tell application id "com.googlecode.iterm2"
@@ -215,6 +218,7 @@ final class Model: ObservableObject {
                 repeat with t in tabs of w
                   repeat with s in sessions of t
                     if tty of s is "\(tty)" then
+                      activate
                       select w
                       select t
                       select s
@@ -231,6 +235,8 @@ final class Model: ObservableObject {
               repeat with w in windows
                 repeat with t in tabs of w
                   if tty of t is "\(tty)" then
+                    activate
+                    if miniaturized of w then set miniaturized of w to false
                     set selected of t to true
                     set index of w to 1
                     return
@@ -245,7 +251,13 @@ final class Model: ObservableObject {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", script]
-        p.standardError = FileHandle.nullDevice
+        let words = Pipe(), name = app.localizedName ?? "your terminal"
+        p.standardError = words
+        p.terminationHandler = { [weak self] p in
+            guard p.terminationStatus != 0 else { return }
+            let denied = String(decoding: words.fileHandleForReading.availableData, as: UTF8.self).contains("-1743")
+            DispatchQueue.main.async { self?.problem = denied ? "To jump to the right tab, allow WinkClaude to control \(name) in System Settings → Privacy & Security → Automation." : "WinkClaude opened \(name) but couldn’t find the tab." }
+        }
         try? p.run()
     }
 
