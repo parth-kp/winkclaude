@@ -95,7 +95,8 @@ struct NoteStack: View {
 
 struct NoteCard: View {
     let session: Board.Session, open: () -> Void, close: () -> Void
-    let over = State(initialValue: false), start = State(initialValue: Light.now)
+    var over = State(initialValue: false)
+    let start = State(initialValue: Light.now)
 
     var body: some View {
         Button(action: open) {
@@ -110,13 +111,13 @@ struct NoteCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, 10).padding(.trailing, 16).frame(height: 64).contentShape(.rect(cornerRadius: 20))
+            .padding(.leading, 10).padding(.trailing, over.wrappedValue ? 50 : 16).frame(height: 64).contentShape(.rect(cornerRadius: 20))
         }
         .buttonStyle(.plain)
         .background(.regularMaterial, in: .rect(cornerRadius: 20))
         .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.primary.opacity(0.12), lineWidth: 0.5) }
-        .overlay(alignment: .topTrailing) {
-            Button(action: close) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary).frame(width: 20, height: 20).background(.regularMaterial, in: .circle).padding(5).contentShape(.rect) }
+        .overlay(alignment: .trailing) {
+            Button(action: close) { Image(systemName: "xmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(.primary.opacity(0.8)).frame(width: 26, height: 26).background(.primary.opacity(0.12), in: .circle).padding(.horizontal, 14).frame(height: 64).contentShape(.rect) }
                 .buttonStyle(.plain).opacity(over.wrappedValue ? 1 : 0).accessibilityLabel("Close")
         }
         .shadow(color: .black.opacity(0.22), radius: 9, y: 4)

@@ -113,7 +113,7 @@ import Testing
             }
         }
         for dark in [true, false] {
-            let cards = VStack(spacing: 8) { ForEach(board.sessions.filter { $0.mood == .needs || $0.mood == .done }) { NoteCard(session: $0, open: {}, close: {}) } }
+            let cards = VStack(spacing: 8) { ForEach(board.sessions.filter { $0.mood == .needs || $0.mood == .done }) { NoteCard(session: $0, open: {}, close: {}, over: State(initialValue: true)) } }
             try save(cards.padding(24).frame(width: 396).background(Color(white: dark ? 0.3 : 0.75)).environment(\.colorScheme, dark ? .dark : .light), "popups-\(dark ? "dark" : "light")", 2)
         }
         let running = Model(light: Light(real: false, pretend: true), board: { var b = board; b.take(Signal(event: "PostToolUse", session: "2", cwd: "", tool: "Bash", detail: nil)); return b }(), connected: true)
