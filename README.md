@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="WinkClaude: your Caps Lock light tells you how Claude is doing" width="100%">
+<img src="docs/assets/banner.svg" alt="WinkClaude: two eyes that tell you how Claude is doing" width="100%">
 
 <br>
 
-**Look away. Your keyboard will tell you when Claude needs you.**
+**Look away. WinkClaude will wink when Claude needs you.**
 <br>
-Your Caps Lock light breathes while Claude Code works, winks when it has a question, and glows when it's done.
+Two little eyes in your menu bar, and the light on your Caps Lock key, show how Claude Code is doing.
 
 <br>
 
-![Mac](https://img.shields.io/badge/macOS-14_or_later-0B9A54?style=flat-square&logo=apple&logoColor=white)
-![Works with](https://img.shields.io/badge/works_with-Claude_Code-0B9A54?style=flat-square)
-![Size](https://img.shields.io/badge/download-under_3_MB-3F5A4E?style=flat-square)
-![Private](https://img.shields.io/badge/tracking-none-3F5A4E?style=flat-square)
+![Mac](https://img.shields.io/badge/macOS-14_or_later-2B2F35?style=flat-square&logo=apple&logoColor=white)
+![Works with](https://img.shields.io/badge/works_with-Claude_Code-2B2F35?style=flat-square)
+![Size](https://img.shields.io/badge/download-under_3_MB-6B7078?style=flat-square)
+![Private](https://img.shields.io/badge/tracking-none-6B7078?style=flat-square)
 
 **[Download](https://github.com/parth-kp/winkclaude/releases/latest/download/WinkClaude.dmg)** ·
 [The signals](#-the-signals) ·
@@ -27,7 +27,7 @@ Your Caps Lock light breathes while Claude Code works, winks when it has a quest
 ---
 
 <div align="center">
-<img src="docs/screenshots/intro.webp" alt="The WinkClaude intro: a keyboard in the dark, with light rippling out from the Caps Lock key" width="100%">
+<img src="docs/screenshots/intro.webp" alt="The WinkClaude intro: two eyes in the dark, winking above a keyboard" width="100%">
 <br>
 <sub>The 10-second intro. When it ends, the light on your real keyboard joins in.</sub>
 </div>
@@ -36,12 +36,12 @@ Your Caps Lock light breathes while Claude Code works, winks when it has a quest
 
 <div align="center">
 
-| Your Caps Lock light | What it's telling you |
+| The eyes and the light | What they're telling you |
 | :---: | :--- |
-| <img src="docs/assets/working.svg" alt="The light breathing softly" width="176"> | **Breathing.** Claude is working. Go and get a coffee. |
-| <img src="docs/assets/needs.svg" alt="The light winking twice" width="176"> | **Two winks, again and again.** Claude has a question, or needs your OK. |
-| <img src="docs/assets/done.svg" alt="The light glowing once, then fading" width="176"> | **One long glow.** All done. |
-| <img src="docs/assets/failed.svg" alt="One long flash, then two short ones" width="176"> | **One long, two short.** Something went wrong. |
+| <img src="docs/assets/working.svg" alt="Eyes looking from side to side, with a softly breathing light" width="176"> | **Looking around.** The light breathes softly. Claude is working. Go and get a coffee. |
+| <img src="docs/assets/needs.svg" alt="One eye winking twice, in time with the light" width="176"> | **Winking, twice at a time.** So does the light. Claude has a question, or needs your OK. |
+| <img src="docs/assets/done.svg" alt="Smiling eyes, with one long glow" width="176"> | **Smiling.** One long glow. All done. |
+| <img src="docs/assets/failed.svg" alt="Worried eyes, with one long flash and two short ones" width="176"> | **Worried.** One long flash, two short. Something went wrong. |
 
 </div>
 
@@ -55,7 +55,7 @@ Don't need them all? Switch any signal on or off in **Settings**.
 
 **3. Connect.** Click **Connect Claude Code**. That's all. Give Claude something to do and look down.
 
-WinkClaude lives in the menu bar at the top of your screen. Look for the little key.
+WinkClaude lives in the menu bar at the top of your screen. Look for the two little eyes.
 
 ### If macOS blocks the app
 
@@ -75,7 +75,7 @@ xattr -dr com.apple.quarantine /Applications/WinkClaude.app && open /Application
 <td width="50%" valign="top">
 
 ### 👀 Every session at a glance
-Click the key in the menu bar. Each session shows its title, what Claude is doing right now, and for how long. The one that needs you is always at the top.
+Click the eyes in the menu bar. The session that needs you is in big letters at the top. Below it, you can see what the others are doing, and for how long.
 
 </td>
 <td width="50%" valign="top">
@@ -110,7 +110,7 @@ Your typing isn't affected. With Caps Lock on, the light goes back to its normal
 </tr>
 <tr>
 <td align="center"><sub>One session is asking for your OK, one is writing a file, one just finished.</sub></td>
-<td align="center"><sub>It follows your Mac's light or dark look.</sub></td>
+<td align="center"><sub>Light, dark, or the same as your Mac. Pick one in <b>Settings</b>.</sub></td>
 </tr>
 </table>
 
@@ -123,7 +123,7 @@ Your typing isn't affected. With Caps Lock on, the light goes back to its normal
 ## 💬 Questions
 
 **Which Macs does it work on?**
-The light needs the built-in keyboard of a MacBook. On any other Mac, or with the lid closed, the key in the menu bar shows the same signals. It has been tested on a MacBook Air with M4 and macOS 27.
+The light needs the built-in keyboard of a MacBook. On any other Mac, or with the lid closed, the eyes in the menu bar show the same signals. It has been tested on a MacBook Air with M4 and macOS 27.
 
 **Does it work with the Claude app, or other AI tools?**
 Not yet. For now it follows Claude Code, in any terminal or editor.

@@ -4,6 +4,11 @@ import ServiceManagement
 import SwiftUI
 import WinkCore
 
+enum Theme: String, CaseIterable {
+    case auto, light, dark
+    var appearance: NSAppearance? { switch self { case .auto: nil; case .light: NSAppearance(named: .aqua); case .dark: NSAppearance(named: .darkAqua) } }
+}
+
 @MainActor
 final class Model: ObservableObject {
     @Published private(set) var board = Board()
@@ -15,6 +20,7 @@ final class Model: ObservableObject {
     let light: Light, updater = Updater()
     var onChange: () -> Void = {}
     private(set) var mood = Mood.idle, moodStart = Light.now
+    private var look: (mood: Mood, start: Double, was: (mood: Mood, age: Double)?)
     private var glowUntil = 0.0, source: DispatchSourceRead?, timer: Timer?, later: DispatchWorkItem?, awake: IOPMAssertionID?
     private let setup = Setup(settings: Place.claude.appendingPathComponent("settings.json"), helper: Place.helper)
     private let store = UserDefaults.standard
@@ -26,6 +32,7 @@ final class Model: ObservableObject {
         self.light = light
         self.board = board
         mood = board.mood
+        look = (board.mood, Light.now, nil)
         store.register(defaults: ["light": true, "smooth": true, "update": true, "signals": [Mood.working, .needs, .done, .failed].map(\.rawValue)])
     }
 
@@ -37,6 +44,7 @@ final class Model: ObservableObject {
         get { Set((store.array(forKey: "signals") as? [Int] ?? []).compactMap(Mood.init)) }
         set { objectWillChange.send(); store.set(newValue.map(\.rawValue).sorted(), forKey: "signals"); settle(force: true) }
     }
+    var theme: Theme { get { store.string(forKey: "theme").flatMap(Theme.init) ?? .auto } set { objectWillChange.send(); store.set(newValue.rawValue, forKey: "theme"); onChange() } }
     var staysAwake: Bool { get { store.bool(forKey: "awake") } set { set("awake", newValue) } }
     var welcomed: Bool { get { store.bool(forKey: "welcomed") } set { store.set(newValue, forKey: "welcomed") } }
     private func set(_ k: String, _ v: Bool) { objectWillChange.send(); store.set(v, forKey: k); settle(force: true) }
@@ -54,10 +62,10 @@ final class Model: ObservableObject {
         connected = setup.connected
         if connected { try? placeHelper() }
         listen()
-        look()
+        check()
     }
 
-    func wake() { settle(force: true); look() }
+    func wake() { settle(force: true); check() }
 
     func stop() {
         light.rest()
@@ -120,7 +128,7 @@ final class Model: ObservableObject {
     }
 
     /// Reads the small status files Claude Code keeps, which also covers sessions that were open before WinkClaude.
-    private func look() {
+    private func check() {
         timer?.invalidate()
         let dir = Place.claude.appendingPathComponent("sessions").resolvingSymlinksInPath()
         var notes: [Board.Note] = []
@@ -135,19 +143,20 @@ final class Model: ObservableObject {
         var next = board
         next.take(notes, alive: { kill($0, 0) == 0 || errno == EPERM })
         change(next)
-        let t = Timer(timeInterval: board.mood >= .working || watched ? 1.5 : 10, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
+        let t = Timer(timeInterval: board.mood >= .working || watched ? 1.5 : 10, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.check() } }
         t.tolerance = 0.5
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
 
-    var watched = false { didSet { if watched { look() } else if oldValue { board.seen(); settle() } } }
+    var watched = false { didSet { if watched { check() } else if oldValue { board.seen(); settle() } } }
 
     // MARK: What to show
 
     private func settle(force: Bool = false) {
         later?.cancel()
         let t = Light.now
+        if board.mood != look.mood { look = (board.mood, t, (look.mood, t - look.start)) }
         let next = board.signal(signals, glowing: t < glowUntil)
         if next == .done || next == .failed {
             let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.settle() } }
@@ -238,6 +247,18 @@ final class Model: ObservableObject {
         p.arguments = ["-e", script]
         p.standardError = FileHandle.nullDevice
         try? p.run()
+    }
+
+    /// The face in the panel.
+    func eyes(_ now: Double = Light.now) -> Eyes {
+        let t = now - look.start, e = Eyes.at(look.mood, t)
+        return look.was.map { Eyes.blink(.at($0.mood, $0.age + t), e, t / Eyes.turn) } ?? e
+    }
+
+    /// The face in the menu bar, which only moves for signals that are on.
+    func smallEyes(_ now: Double = Light.now) -> Eyes {
+        if mood != .idle { return .at(mood, now - moodStart) }
+        return board.mood == .working || board.mood == .needs ? Eyes() : .still(board.mood)
     }
 
     var summary: String {

@@ -1,39 +1,16 @@
 import SwiftUI
 import WinkCore
 
-enum Tint {
-    static let light = dynamic(0x0B9A54, 0x5DFFA0), needs = dynamic(0xC96A00, 0xFFB547), failed = dynamic(0xD0342C, 0xFF7A70)
-    static func of(_ m: Mood) -> Color { switch m { case .needs: needs; case .failed: failed; case .idle: .secondary.opacity(0.6); default: light } }
-    static func button(_ m: Mood) -> Color { m == .needs ? Color(red: 1, green: 0.71, blue: 0.28) : Color(red: 1, green: 0.52, blue: 0.48) }
-    private static func dynamic(_ l: Int, _ d: Int) -> Color {
-        Color(nsColor: NSColor(name: nil) { a in
-            let v = a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? d : l
-            return NSColor(srgbRed: Double(v >> 16) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, alpha: 1)
-        })
-    }
-}
-
 struct Panel: View {
     @ObservedObject var model: Model
     let intro: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
-            if model.settingsOpen { bar } else { hero }
-            if let p = model.problem { Text(p).font(.system(size: 12)).foregroundStyle(Tint.failed).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
-            if model.settingsOpen { settings } else { home }
+        VStack(spacing: 0) {
+            if model.settingsOpen { settings } else { TimelineView(.periodic(from: .now, by: 1)) { t in home(t.date) } }
         }
         .padding(14)
         .frame(width: 340)
-    }
-
-    private var bar: some View {
-        HStack(spacing: 8) {
-            Button { model.settingsOpen = false } label: { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)) }.buttonStyle(Round()).accessibilityLabel("Back")
-            Text("Settings").font(.system(size: 15, weight: .semibold))
-            Spacer()
-        }
-        .frame(height: 36)
     }
 
     // MARK: Now
@@ -41,156 +18,155 @@ struct Panel: View {
     private var live: [Board.Session] { model.board.sessions.filter { $0.mood != .idle }.sorted { ($0.mood.rawValue, $0.since) > ($1.mood.rawValue, $1.since) } }
     private var resting: [Board.Session] { model.board.sessions.filter { $0.mood == .idle }.sorted { $0.last > $1.last } }
 
-    private var hero: some View {
-        HStack(spacing: 13) {
-            Key(mood: model.mood, start: model.moodStart).frame(width: 66, height: 50)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.summary).font(.system(size: 17, weight: .semibold)).lineLimit(1)
-                Text(line).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+    /// The one session the big words are about, if there is one.
+    private var lead: Board.Session? {
+        guard let s = live.first, s.mood != .working, model.board.count(s.mood) == 1 else { return nil }
+        return s
+    }
+
+    @ViewBuilder private func home(_ now: Date) -> some View {
+        let lead = lead, rows = live.filter { $0.id != lead?.id }
+        VStack(spacing: 0) {
+            Face(em: 66) { model.connected ? model.eyes() : .awake(Light.now) }.frame(height: 116)
+            Text(title).font(.system(size: 23, weight: .semibold)).tracking(-0.4).lineLimit(2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text(note(now)).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
+            if !model.connected { Button("Connect Claude Code") { model.connect() }.buttonStyle(Pill(wide: true)).padding(.top, 18) } else if let s = lead ?? (model.board.mood == .needs ? live.first : nil) {
+                Button("Open session") { model.open(s) }.buttonStyle(Pill(wide: true)).padding(.top, 18).keyboardShortcut(.defaultAction)
             }
-            Spacer(minLength: 0)
-            Button { model.settingsOpen = true } label: { Image(systemName: "gearshape.fill").font(.system(size: 13)) }.buttonStyle(Round()).accessibilityLabel("Settings")
+            trouble.padding(.top, 10)
+        }
+        .padding(.horizontal, 8).padding(.bottom, 14)
+        VStack(spacing: 0) {
+            let list = VStack(spacing: 0) { ForEach(rows) { s in Row(session: s, now: now) { model.open(s) } } }
+            if rows.count > 5 { ScrollView { list }.frame(height: 270) } else { list }
+            if !resting.isEmpty { rest(now, alone: rows.isEmpty && lead == nil) }
+        }
+        foot
+    }
+
+    @ViewBuilder private var trouble: some View {
+        if let p = model.problem { Text(p).font(.system(size: 12)).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+    }
+
+    private var title: String {
+        guard model.connected else { return "Hello there" }
+        guard let s = lead else { return model.summary }
+        return switch s.mood { case .needs: "\(s.title) needs you"; case .failed: "\(s.title) hit a problem"; default: "\(s.title) is done" }
+    }
+
+    private func note(_ now: Date) -> String {
+        guard model.connected else { return "Connect Claude Code, and these eyes will tell you how it’s doing." }
+        if let s = lead { return [s.doing, s.title == s.project ? nil : s.project, span(now.timeIntervalSince(s.since))].compactMap { $0 }.joined(separator: " · ") }
+        switch model.board.mood {
+        case .needs: return "Winking until you answer"
+        case .working: return "Nothing needs you right now"
+        case .failed: return "Open a session to see why"
+        case .done: return "Ready for what’s next"
+        case .idle: return model.board.sessions.isEmpty ? "Start Claude Code in any terminal" : "Nothing is running"
         }
     }
 
-    private var line: String {
-        if !model.connected { return "Not connected yet" }
-        if !model.on { return "Caps Lock light is off" }
-        if model.board.mood != .idle, model.board.mood != .done, model.mood < model.board.mood { return "This signal is off in Settings" }
-        return switch model.board.mood {
-        case .needs: "Winking until you answer"
-        case .working: "Breathing on your Caps Lock key"
-        case .failed: "Open the session to see why"
-        case .done: "Ready for what’s next"
-        case .idle: model.board.sessions.isEmpty ? "Start Claude Code in any terminal" : "Nothing needs you"
-        }
-    }
-
-    @ViewBuilder private var home: some View {
-        if !model.connected {
-            VStack(spacing: 10) {
-                Text("Connect Claude Code so the light knows when it’s working.").font(.system(size: 13)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                Button("Connect Claude Code") { model.connect() }.buttonStyle(Pill())
-            }
-            .padding(.vertical, 14).padding(.horizontal, 12).frame(maxWidth: .infinity).background(.primary.opacity(0.06), in: .rect(cornerRadius: 13))
-        }
-        TimelineView(.periodic(from: .now, by: 1)) { t in
-            VStack(spacing: 8) {
-                let cards = VStack(spacing: 8) { ForEach(live) { s in Card(session: s, now: t.date) { model.open(s) } } }
-                if live.count > 5 { ScrollView { cards }.frame(height: 330) } else if !live.isEmpty { cards }
-                if !resting.isEmpty { rest(t.date) }
-            }
-        }
-    }
-
-    private func rest(_ now: Date) -> some View {
-        let open = model.showsResting || live.isEmpty
+    private func rest(_ now: Date, alone: Bool) -> some View {
+        let open = model.showsResting || alone
         return VStack(spacing: 0) {
             Button { model.showsResting.toggle() } label: {
                 HStack(spacing: 6) {
                     Text(resting.count == 1 ? "1 resting session" : "\(resting.count) resting sessions").font(.system(size: 12, weight: .medium))
                     Spacer()
-                    if !live.isEmpty { Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(open ? 90 : 0)) }
+                    if !alone { Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(open ? 90 : 0)) }
                 }
-                .foregroundStyle(.secondary).padding(.horizontal, 6).frame(height: 28).contentShape(.rect)
+                .foregroundStyle(.secondary).padding(.horizontal, 10).frame(height: 32).contentShape(.rect)
             }
-            .buttonStyle(.plain).disabled(live.isEmpty)
+            .buttonStyle(.plain).disabled(alone)
             if open {
-                let rows = VStack(spacing: 0) { ForEach(resting) { s in Rest(session: s, now: now) { model.open(s) } } }
-                if resting.count > 6 { ScrollView { rows }.frame(height: 234) } else { rows }
+                let rows = VStack(spacing: 0) { ForEach(resting) { s in Row(session: s, now: now) { model.open(s) } } }
+                if resting.count > 4 { ScrollView { rows }.frame(height: 198) } else { rows }
             }
         }
     }
 
-    /// A session with something going on.
-    private struct Card: View {
+    private var foot: some View {
+        HStack {
+            if model.light.available {
+                Button { model.on.toggle() } label: {
+                    HStack(spacing: 7) { Image(systemName: model.on ? "lightbulb.fill" : "lightbulb.slash"); Text(model.on ? "Light on" : "Light off") }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 12)
+                }
+                .buttonStyle(Soft()).help("Turn the Caps Lock light on or off, or press ⌃⌥L anywhere")
+            }
+            Spacer()
+            Button { model.settingsOpen = true } label: { Image(systemName: "gearshape.fill").font(.system(size: 13)).frame(width: 32) }.buttonStyle(Soft()).accessibilityLabel("Settings")
+        }
+        .padding(.top, 8)
+    }
+
+    private struct Row: View {
         let session: Board.Session, now: Date, open: () -> Void
 
         var body: some View {
-            let loud = session.mood == .needs || session.mood == .failed, tint = Tint.of(session.mood)
             Button(action: open) {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(session.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 5) {
-                            Text(session.doing).foregroundStyle(tint).fontWeight(.medium).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-                            if session.title != session.project { Text("· \(session.project)").foregroundStyle(.secondary).lineLimit(1) }
-                        }
-                        .font(.system(size: 12))
+                HStack(spacing: 12) {
+                    dot.frame(width: 9, height: 9)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(session.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1)
+                        Text(session.title == session.project ? session.doing : "\(session.doing) · \(session.project)").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 4)
-                    VStack(alignment: .trailing, spacing: 5) {
-                        Text(time).font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
-                        if loud { Text(session.mood == .needs ? "Answer" : "Open").font(.system(size: 11, weight: .semibold)).foregroundStyle(.black.opacity(0.85)).padding(.horizontal, 9).frame(height: 20).background(Tint.button(session.mood), in: .capsule) }
-                    }
+                    Text(time).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
                 }
-                .padding(.leading, 15).padding(.trailing, 12).padding(.vertical, 11)
-                .background(alignment: .leading) { Capsule().fill(tint).frame(width: 3).padding(.vertical, 11).padding(.leading, 5) }
-                .contentShape(.rect)
+                .padding(.horizontal, 10).frame(height: 49).contentShape(.rect)
             }
-            .buttonStyle(Tile(tint: loud ? tint : nil))
-            .help(session.cwd)
+            .buttonStyle(Tile()).help(session.cwd)
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
             .accessibilityLabel("\(session.title), \(session.doing), \(session.project), \(time)")
         }
 
-        private var time: String { span(now.timeIntervalSince(session.mood == .working ? session.turn ?? session.since : session.since), exact: true) }
-    }
-
-    private struct Rest: View {
-        let session: Board.Session, now: Date, open: () -> Void
-
-        var body: some View {
-            Button(action: open) {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(session.title).font(.system(size: 12.5)).lineLimit(1)
-                        if session.title != session.project { Text(session.project).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
-                    }
-                    Spacer(minLength: 4)
-                    Text(ago).font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 6).frame(height: 39).contentShape(.rect)
+        @ViewBuilder private var dot: some View {
+            switch session.mood {
+            case .needs, .failed: Circle().fill(.primary)
+            case .working: Circle().fill(.primary.opacity(0.45))
+            default: Circle().strokeBorder(.primary.opacity(0.4), lineWidth: 1.5)
             }
-            .buttonStyle(Tile(quiet: true)).help(session.cwd)
-            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-            .accessibilityLabel("\(session.title), resting, \(session.project), \(ago)")
         }
 
-        private var ago: String { let s = now.timeIntervalSince(session.last); return s < 60 ? "just now" : span(s) + " ago" }
+        private var time: String { span(now.timeIntervalSince(session.mood == .working ? session.turn ?? session.since : session.mood == .idle ? session.last : session.since), exact: session.mood == .working) }
     }
 
     // MARK: Settings
 
     private var settings: some View {
         VStack(spacing: 10) {
-            card {
-                signal(.working, "Claude is working", "Breathes softly")
-                Divider()
-                signal(.needs, "Claude needs you", "Winks twice until you answer")
-                Divider()
-                signal(.done, "Claude has finished", "One long glow")
-                Divider()
-                signal(.failed, "Something went wrong", "One long, two short")
+            HStack(spacing: 10) {
+                Button { model.settingsOpen = false } label: { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).frame(width: 32) }.buttonStyle(Soft()).accessibilityLabel("Back")
+                Text("Settings").font(.system(size: 17, weight: .semibold))
+                Spacer()
             }
+            trouble
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
+                signal(.working, "Working", "Breathes softly")
+                signal(.needs, "Needs you", "Winks twice")
+                signal(.done, "Finished", "One long glow")
+                signal(.failed, "Went wrong", "One long, two short")
+            }
+            HStack(spacing: 8) { ForEach(Theme.allCases, id: \.self) { theme($0) } }
             card {
-                line("Caps Lock light", model.light.available ? "⌃⌥L turns it on and off anywhere" : "This Mac’s keyboard light isn’t available. The menu bar shows the same signals.") { toggle("Caps Lock light", \.on) }
                 if model.light.available {
+                    line("Caps Lock light", nil) { toggle("Caps Lock light", \.on) }
                     Divider()
-                    line("Soft breathing", "Turn off for a simple blink") { toggle("Soft breathing", \.smooth) }
+                    line("Soft breathing", nil) { toggle("Soft breathing", \.smooth) }.help("Turn off for a simple blink")
+                } else {
+                    line("Caps Lock light", "Not available on this Mac. The eyes in the menu bar show the same signals.") { EmptyView() }
                 }
                 Divider()
-                line("Keep Mac awake", "Only while Claude is working and the lid is open") { toggle("Keep Mac awake", \.staysAwake) }
+                line("Keep Mac awake", nil) { toggle("Keep Mac awake", \.staysAwake) }.help("Only while Claude is working and the lid is open")
                 Divider()
                 line("Open at login", nil) { toggle("Open at login", \.opensAtLogin) }
+                Divider()
+                line("Update automatically", nil) { toggle("Update automatically", \.updatesItself) }.help("Checks GitHub once a day")
             }
             card {
                 line("Claude Code", model.connected ? "Connected" : "Not connected") {
                     Button(model.connected ? "Disconnect" : "Connect") { model.connected ? model.disconnect() : model.connect() }.controlSize(.small)
                 }
-            }
-            card {
-                line("Update automatically", "Checks GitHub once a day") { toggle("Update automatically", \.updatesItself) }
                 Divider()
                 UpdateRow(updater: model.updater)
             }
@@ -199,23 +175,55 @@ struct Panel: View {
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }
-            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 2)
+            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 2)
         }
     }
 
     private func signal(_ m: Mood, _ title: String, _ note: String) -> some View {
-        line(title, note) {
-            Toggle(title, isOn: Binding(get: { model.signals.contains(m) }, set: { if $0 { model.signals.insert(m) } else { model.signals.remove(m) } }))
-                .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Tint.light)
+        let on = model.signals.contains(m), loop = m == .done ? 3.0 : 1e9
+        return Button { if on { model.signals.remove(m) } else { model.signals.insert(m) } } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Face(em: 21, live: on) { on ? .at(m, Light.now.truncatingRemainder(dividingBy: loop)) : .still(m) }.frame(width: 50, height: 26).opacity(on ? 1 : 0.35)
+                    Spacer()
+                    Text(on ? "On" : "Off").font(.system(size: 11, weight: .semibold)).foregroundStyle(on ? .primary : .secondary)
+                }
+                Spacer(minLength: 0)
+                Text(title).font(.system(size: 13.5, weight: .semibold))
+                Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading).frame(height: 88).contentShape(.rect)
         }
+        .buttonStyle(Tile(rest: on ? 0.11 : 0.045, radius: 15))
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(title). \(note)").accessibilityValue(on ? "On" : "Off").accessibilityAddTraits([.isButton, .isToggle])
+    }
+
+    private func theme(_ t: Theme) -> some View {
+        let on = model.theme == t
+        return Button { model.theme = t } label: {
+            VStack(spacing: 5) {
+                ZStack {
+                    HStack(spacing: 0) {
+                        if t != .dark { Color(white: 0.97) }
+                        if t != .light { Color(white: 0.16) }
+                    }
+                    Face(em: 15, live: false) { Eyes() }.foregroundStyle(t == .auto ? AnyShapeStyle(LinearGradient(stops: [.init(color: Color(white: 0.12), location: 0.5), .init(color: .white, location: 0.5)], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(Color(white: t == .light ? 0.12 : 1)))
+                }
+                .frame(height: 40).clipShape(.rect(cornerRadius: 11))
+                .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(on ? 0.9 : 0.15), lineWidth: on ? 2 : 1) }
+                Text(t.rawValue.capitalized).font(.system(size: 11, weight: on ? .semibold : .regular)).foregroundStyle(on ? .primary : .secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel("\(t.rawValue.capitalized) theme").accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func toggle(_ name: String, _ k: ReferenceWritableKeyPath<Model, Bool>) -> some View {
-        Toggle(name, isOn: Binding(get: { model[keyPath: k] }, set: { model[keyPath: k] = $0 })).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Tint.light)
+        Toggle(name, isOn: Binding(get: { model[keyPath: k] }, set: { model[keyPath: k] = $0 })).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(.blue)
     }
 
     private func card(@ViewBuilder _ c: () -> some View) -> some View {
-        VStack(spacing: 0, content: c).padding(.horizontal, 12).background(.primary.opacity(0.06), in: .rect(cornerRadius: 13))
+        VStack(spacing: 0, content: c).padding(.horizontal, 12).background(.primary.opacity(0.055), in: .rect(cornerRadius: 15))
     }
 
     private func line(_ title: String, _ note: String?, @ViewBuilder _ end: () -> some View) -> some View {
@@ -227,7 +235,7 @@ struct Panel: View {
             Spacer()
             end()
         }
-        .padding(.vertical, 7).frame(minHeight: 40)
+        .padding(.vertical, 4).frame(minHeight: 35).contentShape(.rect)
     }
 }
 
@@ -245,7 +253,7 @@ private struct UpdateRow: View {
                 Button("Check") { updater.check() }.controlSize(.small).disabled(updater.state == .checking)
             }
         }
-        .padding(.vertical, 7).frame(minHeight: 40)
+        .padding(.vertical, 4).frame(minHeight: 35)
     }
 
     private var note: String? {
@@ -259,25 +267,31 @@ private struct UpdateRow: View {
     }
 }
 
-/// The key the light lives on, doing what the real one is doing.
-private struct Key: View {
-    let mood: Mood, start: Double
+/// The eyes, as tall as `em`.
+struct Face: View {
+    let em: Double
+    var live = true
+    let eyes: () -> Eyes
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: mood == .idle || calm)) { _ in
-            let l = mood == .idle ? 0 : calm ? 1 : Pattern.level(mood, Light.now - start), glow = Color(red: 0.365, green: 1, blue: 0.627)
-            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-            ZStack(alignment: .topLeading) {
-                shape.fill(LinearGradient(colors: [Color(red: 0.15, green: 0.2, blue: 0.19), Color(red: 0.08, green: 0.11, blue: 0.1)], startPoint: .top, endPoint: .bottom))
-                RadialGradient(colors: [glow.opacity(0.75), glow.opacity(0.18), glow.opacity(0)], center: UnitPoint(x: 0.2, y: 0.27), startRadius: 0, endRadius: 48).opacity(l).clipShape(shape)
-                Circle().fill(Color(red: 0.24, green: 0.32, blue: 0.29)).overlay(Circle().fill(Color(red: 0.85, green: 1, blue: 0.91)).opacity(l)).frame(width: 7, height: 7).offset(x: 10, y: 10)
-                Text("caps lock").font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.5 + 0.4 * l)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(8)
-                shape.strokeBorder(.white.opacity(0.13 + 0.2 * l), lineWidth: 1)
-            }
-            .shadow(color: glow.opacity(0.45 * l), radius: 9)
+        TimelineView(.animation(minimumInterval: calm ? 1 : 1 / 60, paused: !live)) { _ in
+            Outline(em: em, eyes: calm ? settled(eyes()) : eyes()).fill(.foreground)
         }
         .accessibilityHidden(true)
+    }
+
+    /// Keeps the look and drops the movement. The wink stays, held.
+    private func settled(_ e: Eyes) -> Eyes {
+        var s = e
+        s.x = 0; s.y = 0
+        if live, e.shape == .open, e.tilt == 0 { s.left = 1; s.right = e.right < e.left ? 0 : 1 }
+        return s
+    }
+
+    private struct Outline: Shape {
+        let em: Double, eyes: Eyes
+        func path(in r: CGRect) -> Path { Path(eyes.path).applying(CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: em, y: em)) }
     }
 }
 
@@ -290,31 +304,35 @@ private func span(_ s: Double, exact: Bool = false) -> String {
 }
 
 private struct Tile: ButtonStyle {
-    var tint: Color?, quiet = false
+    var rest = 0.0, radius = 12.0
 
-    func makeBody(configuration c: Configuration) -> some View { Face(style: self, pressed: c.isPressed, label: c.label) }
+    func makeBody(configuration c: Configuration) -> some View { Surface(style: self, pressed: c.isPressed, label: c.label) }
 
-    private struct Face<L: View>: View {
+    private struct Surface<L: View>: View {
         let style: Tile, pressed: Bool, label: L
         let over = State(initialValue: false)
 
         var body: some View {
-            let lift = pressed ? 0.09 : over.wrappedValue ? 0.05 : 0
-            label.background((style.tint ?? .primary).opacity((style.quiet ? 0 : style.tint == nil ? 0.06 : 0.13) + lift), in: .rect(cornerRadius: style.quiet ? 8 : 13)).onHover { over.wrappedValue = $0 }
+            label.background(.primary.opacity(style.rest + (pressed ? 0.09 : over.wrappedValue ? 0.05 : 0)), in: .rect(cornerRadius: style.radius))
+                .scaleEffect(pressed ? 0.985 : 1).animation(.spring(duration: 0.25, bounce: 0), value: pressed)
+                .onHover { over.wrappedValue = $0 }
         }
     }
 }
 
-struct Round: ButtonStyle {
+private struct Soft: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.foregroundStyle(.secondary).frame(width: 28, height: 28).background(.primary.opacity(c.isPressed ? 0.14 : 0.07), in: .circle).contentShape(.circle)
+        c.label.foregroundStyle(.primary.opacity(0.8)).frame(height: 32).background(.primary.opacity(c.isPressed ? 0.15 : 0.075), in: .capsule).contentShape(.capsule)
     }
 }
 
+/// The one button that matters: black on light, white on dark.
 struct Pill: ButtonStyle {
-    var big = false
+    var big = false, wide = false
+    @Environment(\.colorScheme) private var scheme
+
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.font(.system(size: big ? 16 : 13, weight: .semibold)).foregroundStyle(Color(red: 0.01, green: 0.16, blue: 0.09)).padding(.horizontal, big ? 28 : 18).frame(height: big ? 48 : 32)
-            .background(Color(red: 0.365, green: 1, blue: 0.627), in: .capsule).scaleEffect(c.isPressed ? 0.97 : 1)
+        c.label.font(.system(size: big ? 16 : 14, weight: .semibold)).foregroundStyle(scheme == .dark ? Color(white: 0.08) : .white).padding(.horizontal, big ? 28 : 18).frame(maxWidth: wide ? .infinity : nil).frame(height: big ? 48 : 40)
+            .background(Color(white: scheme == .dark ? 0.96 : 0.11), in: .capsule).contentShape(.capsule).scaleEffect(c.isPressed ? 0.97 : 1).animation(.spring(duration: 0.25, bounce: 0), value: c.isPressed)
     }
 }

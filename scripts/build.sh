@@ -4,8 +4,8 @@
 # recognises an update as the same app and keeps its permissions.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=${WINK_VERSION:-1.1.0}
-build=${WINK_BUILD:-2}
+version=${WINK_VERSION:-1.2.0}
+build=${WINK_BUILD:-3}
 out=${WINK_OUT:-dist}
 app=$out/WinkClaude.app
 work=$(mktemp -d)

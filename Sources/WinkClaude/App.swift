@@ -36,13 +36,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             d.resume()
             exits.append(d)
         }
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
         item.button?.action = #selector(toggle)
         item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         popover.behavior = .transient
         popover.delegate = self
-        model.onChange = { [weak self] in self?.updateIcon() }
+        model.onChange = { [weak self] in self?.updateIcon(); self?.dress() }
         let w = NSWorkspace.shared.notificationCenter
         w.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model.light.rest() } }
         w.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model.wake() } }
@@ -88,9 +88,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let host = NSHostingController(rootView: Panel(model: model) { [weak self] in self?.openWelcome() })
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
+        dress()
         popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
+
+    /// Only the panel, because an app-wide look would also change the menu bar icon.
+    private func dress() { popover.appearance = model.theme.appearance }
 
     func popoverDidClose(_: Notification) {
         popover.contentViewController = nil
@@ -153,35 +157,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         ticker = nil
         draw()
         guard model.mood != .idle else { return }
-        let t = Timer(timeInterval: model.mood == .needs || model.mood == .failed ? 0.065 : 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.draw() } }
+        let t = Timer(timeInterval: 1 / 15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.draw() } }
         RunLoop.main.add(t, forMode: .common)
         ticker = t
     }
 
     private func draw() {
-        let l = model.mood == .idle ? 0 : Int((Pattern.level(model.mood, Light.now - model.moodStart) * 8).rounded())
-        let img = KeyIcon.menuBar[l]
+        let img = EyesIcon.image(model.smallEyes())
         if item.button?.image !== img { item.button?.image = img }
     }
 }
 
-enum KeyIcon {
-    /// A key with its light, from dark to fully lit.
-    static let menuBar: [NSImage] = (0...8).map { step in
-        let k = Double(step) / 8
-        let img = NSImage(size: NSSize(width: 20, height: 16), flipped: false) { _ in
-            NSColor.black.setStroke()
-            let key = NSBezierPath(roundedRect: NSRect(x: 1.75, y: 1.75, width: 16.5, height: 12.5), xRadius: 3.6, yRadius: 3.6)
-            key.lineWidth = 1.5
-            key.stroke()
-            NSColor.black.withAlphaComponent(0.14 * k).setFill()
-            key.fill()
-            let r = 1.7 + 1.5 * k
-            NSColor.black.withAlphaComponent(0.4 + 0.6 * k).setFill()
-            NSBezierPath(ovalIn: NSRect(x: 10 - r, y: 8 - r, width: r * 2, height: r * 2)).fill()
+@MainActor
+enum EyesIcon {
+    private static var drawn: [[Int]: NSImage] = [:]
+
+    static func image(_ e: Eyes) -> NSImage {
+        func step(_ v: Double, _ n: Double) -> Int { Int((v * n).rounded()) }
+        let key = [e.shape.hashValue, step(e.left, 5), step(e.right, 5), step(e.tilt, 10), step(e.x, 22), step(e.y, 22)]
+        if let img = drawn[key] { return img }
+        let img = NSImage(size: NSSize(width: 25, height: 16), flipped: true) { r in
+            guard let g = NSGraphicsContext.current?.cgContext else { return false }
+            g.translateBy(x: r.midX, y: r.midY)
+            g.scaleBy(x: 11, y: 11)
+            g.addPath(e.path)
+            g.fillPath()
             return true
         }
         img.isTemplate = true
+        drawn[key] = img
         return img
     }
 }

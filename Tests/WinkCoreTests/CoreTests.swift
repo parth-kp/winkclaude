@@ -131,6 +131,17 @@ private let mine = """
         #expect(b.mood == .needs)
         #expect(b.count(.working) == 1)
     }
+    @Test func eyesWinkWithTheLight() {
+        for t in stride(from: 0.0, to: 6, by: 0.01) {
+            let e = Eyes.at(.needs, t)
+            #expect(e.left == 1)
+            if e.right < 0.1 { #expect(Pattern.level(.needs, t) == 1) }
+        }
+        #expect(Eyes.at(.needs, 0.09).right == 0 && Eyes.at(.needs, 0.37).right == 0 && Eyes.at(.needs, 1).right == 1)
+        #expect(Eyes.at(.idle, 0).shape == .sleep && Eyes.at(.done, 5).shape == .smile && Eyes.still(.needs).right == 0)
+        let shut = Eyes.blink(.at(.working, 1), .at(.done, 0), 0.5)
+        #expect(shut.left == 0 && shut.right == 0)
+    }
     @Test func signalsCanBeSwitchedOff() {
         let b = play([s("UserPromptSubmit", "a"), s("PermissionRequest", "b", tool: "Bash"), s("StopFailure", "c")]), all: Set<Mood> = [.working, .needs, .done, .failed]
         #expect(b.signal(all, glowing: true, after(3)) == .needs)

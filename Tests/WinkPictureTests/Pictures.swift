@@ -66,7 +66,7 @@ import Testing
                 let m = Model(light: Light(real: false, pretend: true), board: board, connected: true)
                 m.settingsOpen = page
                 m.showsResting = true
-                let key = Image(nsImage: KeyIcon.menuBar[7]).renderingMode(.template)
+                let key = Image(nsImage: EyesIcon.image(.still(.needs))).renderingMode(.template)
                 let v = VStack(alignment: .trailing, spacing: 7) {
                     HStack(spacing: 16) {
                         Spacer()
@@ -78,18 +78,18 @@ import Testing
                         .environment(\.colorScheme, dark ? .dark : .light).compositingGroup().shadow(color: .black.opacity(0.4), radius: 18, y: 10).padding(.trailing, 26)
                     Spacer(minLength: 0)
                 }
-                .frame(width: 400, height: page ? 700 : 500)
-                .background(LinearGradient(colors: [Color(red: 0.05, green: 0.2, blue: 0.14), Color(red: 0.13, green: 0.47, blue: 0.32)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 400, height: page ? 700 : 500), styleMask: [.borderless], backing: .buffered, defer: false)
+                .frame(width: 400, height: 720)
+                .background(LinearGradient(colors: dark ? [Color(red: 0.36, green: 0.4, blue: 0.45), Color(red: 0.12, green: 0.13, blue: 0.16)] : [Color(red: 0.87, green: 0.89, blue: 0.92), Color(red: 0.6, green: 0.64, blue: 0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 400, height: 720), styleMask: [.borderless], backing: .buffered, defer: false)
                 w.isReleasedWhenClosed = false
                 w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 let host = NSHostingView(rootView: v)
                 w.contentView = host
                 w.orderBack(nil)
                 try await Task.sleep(for: .milliseconds(700))
-                while !(0.05...0.1).contains((Light.now - m.moodStart).truncatingRemainder(dividingBy: 1.5)) { try await Task.sleep(for: .milliseconds(5)) }
-                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: page ? 2100 : 1500, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-                rep.size = NSSize(width: 400, height: page ? 700 : 500)
+                while !(0.07...0.11).contains((Light.now - m.moodStart).truncatingRemainder(dividingBy: 1.5)) { try await Task.sleep(for: .milliseconds(5)) }
+                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 2160, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                rep.size = NSSize(width: 400, height: 720)
                 host.cacheDisplay(in: host.bounds, to: rep)
                 try rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("\(page ? "settings" : "sessions")-\(dark ? "dark" : "light").png"))
                 w.close()
@@ -106,13 +106,14 @@ import Testing
 
     @Test func panel() throws {
         for (name, b, dark) in [("panel-dark", board, true), ("panel-light", board, false), ("panel-empty", Board(), true)] {
-            let m = Model(light: Light(real: false), board: b)
+            let m = Model(light: Light(real: false, pretend: true), board: b, connected: name != "panel-empty")
             for page in [false, true] where !page || name != "panel-empty" {
                 m.settingsOpen = page
                 try save(Panel(model: m) {}.background(dark ? Color(white: 0.17) : Color(white: 0.93)).environment(\.colorScheme, dark ? .dark : .light), name + (page ? "-settings" : ""), 2)
             }
         }
-        let icons = HStack(spacing: 14) { ForEach([0, 2, 4, 6, 8], id: \.self) { Image(nsImage: KeyIcon.menuBar[$0]) } }.padding(10).background(.white)
+        let looks: [Eyes] = [.still(.idle), .at(.working, 1.5), .at(.working, 4), .still(.needs), .still(.failed), .still(.done), Eyes()]
+        let icons = HStack(spacing: 14) { ForEach(looks.indices, id: \.self) { Image(nsImage: EyesIcon.image(looks[$0])) } }.padding(10).background(.white)
         try save(icons, "icons", 4)
     }
 }
@@ -129,4 +130,25 @@ import Testing
     #expect(try Updater.open(sealed(payload), key: pub).build == 3)
     #expect(throws: Updater.Problem.self) { try Updater.open(sealed(payload.replacingOccurrences(of: "example", with: "evil")), key: pub) }
     #expect(throws: Updater.Problem.self) { try Updater.open(sealed(payload)) }
+}
+
+@MainActor @Test func themeChangesThePanelAtOnce() async throws {
+    _ = NSApplication.shared
+    let old = UserDefaults.standard.string(forKey: "theme"), m = Model(light: Light(real: false)), p = NSPopover()
+    defer { UserDefaults.standard.set(old, forKey: "theme") }
+    let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 60, height: 60), styleMask: [.borderless], backing: .buffered, defer: false)
+    w.isReleasedWhenClosed = false
+    w.orderBack(nil)
+    p.contentViewController = NSHostingController(rootView: Panel(model: m) {})
+    p.show(relativeTo: w.contentView!.bounds, of: w.contentView!, preferredEdge: .minY)
+    var told = 0
+    m.onChange = { told += 1; p.appearance = m.theme.appearance }
+    for t in [Theme.light, .dark, .light] {
+        m.theme = t
+        #expect(m.theme == t)
+        #expect(p.contentViewController?.view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == (t == .dark ? .darkAqua : .aqua))
+    }
+    m.theme = .auto
+    #expect(told == 4 && p.appearance == nil)
+    p.close(); w.close()
 }

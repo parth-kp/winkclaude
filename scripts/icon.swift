@@ -8,18 +8,14 @@ func draw(_ px: Int) -> Data {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let t = NSAffineTransform(); t.scale(by: CGFloat(px) / 1024); t.concat()
     let tile = NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 186, yRadius: 186)
-    NSGradient(starting: c(0x07130E), ending: c(0x16382A))!.draw(in: tile, angle: 90)
+    NSGradient(starting: c(0x17191C), ending: c(0x43484F))!.draw(in: tile, angle: 90)
     tile.addClip()
-    NSGradient(colors: [c(0x5DFFA0, 0.5), c(0x5DFFA0, 0)])!.draw(fromCenter: NSPoint(x: 512, y: 530), radius: 0, toCenter: NSPoint(x: 512, y: 530), radius: 470, options: [])
-    let key = NSBezierPath(roundedRect: NSRect(x: 232, y: 292, width: 560, height: 440), xRadius: 104, yRadius: 104)
-    NSGradient(starting: c(0x14251E), ending: c(0x2C5241))!.draw(in: key, angle: 90)
-    c(0xFFFFFF, 0.22).setStroke(); key.lineWidth = 8; key.stroke()
-    // One eye open and lit, the other mid-wink.
-    c(0xD8FFE8).setFill(); c(0xD8FFE8).setStroke()
-    let glow = NSShadow(); glow.shadowColor = c(0x5DFFA0); glow.shadowBlurRadius = 70 * CGFloat(px) / 1024; glow.set()
-    NSBezierPath(ovalIn: NSRect(x: 344, y: 452, width: 120, height: 120)).fill()
-    let wink = NSBezierPath(); wink.move(to: NSPoint(x: 558, y: 528)); wink.curve(to: NSPoint(x: 688, y: 528), controlPoint1: NSPoint(x: 590, y: 478), controlPoint2: NSPoint(x: 656, y: 478))
-    wink.lineWidth = 36; wink.lineCapStyle = .round; wink.stroke()
+    c(0xFFFFFF, 0.2).setStroke(); tile.lineWidth = 8; tile.stroke()
+    let ink = NSGradient(starting: c(0xD9DCE1), ending: c(0xFFFFFF))!
+    ink.draw(in: NSBezierPath(roundedRect: NSRect(x: 292, y: 352, width: 150, height: 320), xRadius: 75, yRadius: 75), angle: 90)
+    c(0xF4F5F7).setStroke()
+    let wink = NSBezierPath(); wink.move(to: NSPoint(x: 568, y: 488)); wink.curve(to: NSPoint(x: 752, y: 488), controlPoint1: NSPoint(x: 610, y: 568), controlPoint2: NSPoint(x: 710, y: 568))
+    wink.lineWidth = 68; wink.lineCapStyle = .round; wink.stroke()
     return rep.representation(using: .png, properties: [:])!
 }
 for n in [16, 32, 128, 256, 512] {
