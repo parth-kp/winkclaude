@@ -75,13 +75,27 @@ xattr -dr com.apple.quarantine /Applications/WinkClaude.app && open /Application
 <td width="50%" valign="top">
 
 ### 👀 Every session at a glance
-Click the eyes in the menu bar. The session that needs you is in big letters at the top. Below it, you can see what the others are doing, and for how long.
+Click the eyes in the menu bar. The session that needs you is in big letters at the top. Below it, you can see what the others are doing, and for how long. Colors help too: orange needs you, blue is working, green has finished, red went wrong.
 
 </td>
 <td width="50%" valign="top">
 
 ### 🎯 One click to the right place
 Click a session to go to it. In iTerm and Terminal, WinkClaude takes you to the exact tab. Everywhere else, it brings the app forward.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🔔 Never miss an answer
+A small pop-up under the eyes tells you when a session finishes or needs you. Finished sessions stay marked, with a dot on the eyes, until you've looked at them.
+
+</td>
+<td width="50%" valign="top">
+
+### 🎨 Yours to set up
+Pick a light or dark theme, choose which signals you want, and turn pop-ups on or off in Settings.
 
 </td>
 </tr>
@@ -109,7 +123,7 @@ Your typing isn't affected. With Caps Lock on, the light goes back to its normal
 <td width="50%"><img src="docs/screenshots/sessions-light.png" alt="The same panel in light mode"></td>
 </tr>
 <tr>
-<td align="center"><sub>One session is asking for your OK, one is writing a file, one just finished.</sub></td>
+<td align="center"><sub>One session is asking for your OK, one has finished, and one is still writing a file.</sub></td>
 <td align="center"><sub>Light, dark, or the same as your Mac. Pick one in <b>Settings</b>.</sub></td>
 </tr>
 </table>

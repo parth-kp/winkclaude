@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     let model = Model()
     private var item: NSStatusItem!, welcome: NSWindow?, show: Show?, ticker: Timer?, exits: [DispatchSourceSignal] = []
     private let popover = NSPopover()
+    private lazy var popups = Popups(model: model)
 
     func applicationDidFinishLaunching(_: Notification) {
         let me = NSRunningApplication.current
@@ -42,7 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         popover.behavior = .transient
         popover.delegate = self
-        model.onChange = { [weak self] in self?.updateIcon(); self?.dress() }
+        model.onChange = { [weak self] in self?.updateIcon(); self?.dress(); self?.popups.tidy() }
+        model.onNews = { [weak self] s in
+            guard let self, self.welcome == nil else { return }
+            self.popups.show(s, under: self.item.button?.window?.frame)
+        }
         let w = NSWorkspace.shared.notificationCenter
         w.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model.light.rest() } }
         w.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model.wake() } }
@@ -85,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if welcome != nil { return front() }
         guard !popover.isShown, let b = item.button else { return }
         model.watched = true
+        popups.clear()
         let host = NSHostingController(rootView: Panel(model: model) { [weak self] in self?.openWelcome() })
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
@@ -151,8 +157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func updateIcon() {
         guard let b = item?.button else { return }
         b.appearsDisabled = !model.on
-        b.toolTip = "WinkClaude: \(model.summary)"
-        b.setAccessibilityLabel("WinkClaude, \(model.summary)")
+        let n = model.board.unread.count, more = n > 0 && model.board.mood >= .working ? ", \(n) to read" : ""
+        b.toolTip = "WinkClaude: \(model.summary)\(more)"
+        b.setAccessibilityLabel("WinkClaude, \(model.summary)\(more)")
         ticker?.invalidate()
         ticker = nil
         draw()
@@ -163,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func draw() {
-        let img = EyesIcon.image(model.smallEyes())
+        let img = EyesIcon.image(model.smallEyes(), dot: !model.board.unread.isEmpty)
         if item.button?.image !== img { item.button?.image = img }
     }
 }
@@ -172,12 +179,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 enum EyesIcon {
     private static var drawn: [[Int]: NSImage] = [:]
 
-    static func image(_ e: Eyes) -> NSImage {
+    static func image(_ e: Eyes, dot: Bool = false) -> NSImage {
         func step(_ v: Double, _ n: Double) -> Int { Int((v * n).rounded()) }
-        let key = [e.shape.hashValue, step(e.left, 5), step(e.right, 5), step(e.tilt, 10), step(e.x, 22), step(e.y, 22)]
+        let key = [e.shape.hashValue, step(e.left, 5), step(e.right, 5), step(e.tilt, 10), step(e.x, 22), step(e.y, 22), dot ? 1 : 0]
         if let img = drawn[key] { return img }
-        let img = NSImage(size: NSSize(width: 25, height: 16), flipped: true) { r in
+        let img = NSImage(size: NSSize(width: 29, height: 16), flipped: true) { r in
             guard let g = NSGraphicsContext.current?.cgContext else { return false }
+            if dot { g.fillEllipse(in: CGRect(x: 24.6, y: 0.8, width: 4.4, height: 4.4)) }
             g.translateBy(x: r.midX, y: r.midY)
             g.scaleBy(x: 11, y: 11)
             g.addPath(e.path)

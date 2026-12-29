@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import IOKit.pwr_mgt
 import ServiceManagement
 import SwiftUI
@@ -18,7 +19,8 @@ final class Model: ObservableObject {
     @Published var showsResting = false
 
     let light: Light, updater = Updater()
-    var onChange: () -> Void = {}
+    var onChange: () -> Void = {}, onNews: (Board.Session) -> Void = { _ in }
+    private var glance: Timer?
     private(set) var mood = Mood.idle, moodStart = Light.now
     private var look: (mood: Mood, start: Double, was: (mood: Mood, age: Double)?)
     private var glowUntil = 0.0, source: DispatchSourceRead?, timer: Timer?, later: DispatchWorkItem?, awake: IOPMAssertionID?
@@ -33,11 +35,12 @@ final class Model: ObservableObject {
         self.board = board
         mood = board.mood
         look = (board.mood, Light.now, nil)
-        store.register(defaults: ["light": true, "smooth": true, "update": true, "signals": [Mood.working, .needs, .done, .failed].map(\.rawValue)])
+        store.register(defaults: ["light": true, "smooth": true, "update": true, "popups": true, "signals": [Mood.working, .needs, .done, .failed].map(\.rawValue)])
     }
 
     var on: Bool { get { store.bool(forKey: "light") } set { set("light", newValue) } }
     var smooth: Bool { get { store.bool(forKey: "smooth") } set { set("smooth", newValue) } }
+    var popsUp: Bool { get { store.bool(forKey: "popups") } set { set("popups", newValue) } }
     var updatesItself: Bool { get { store.bool(forKey: "update") } set { objectWillChange.send(); store.set(newValue, forKey: "update") } }
     /// Which signals the light and the menu bar show.
     var signals: Set<Mood> {
@@ -123,8 +126,13 @@ final class Model: ObservableObject {
     }
 
     private func change(_ next: Board) {
+        let news = next.news(since: board)
         if next.sessions != board.sessions { board = next }
         settle()
+        for s in news {
+            // Some questions are answered for you straight away, so give them a moment.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.tell(s) }
+        }
     }
 
     /// Reads the small status files Claude Code keeps, which also covers sessions that were open before WinkClaude.
@@ -149,7 +157,69 @@ final class Model: ObservableObject {
         timer = t
     }
 
-    var watched = false { didSet { if watched { check() } else if oldValue { board.seen(); settle() } } }
+    var watched = false { didSet { if watched { check() } } }
+
+    // MARK: What you have already seen
+
+    func seen(_ ids: Set<String>) {
+        guard board.unread.contains(where: { ids.contains($0.id) }) else { return }
+        board.seen(ids)
+        settle()
+    }
+
+    private func tell(_ s: Board.Session) {
+        func current() -> Bool { board.sessions.contains { $0.id == s.id && $0.mood == s.mood && $0.since == s.since } }
+        guard current() else { return }
+        inFront([s]) { [weak self] ids in
+            guard let self, current() else { return }
+            if ids.contains(s.id) { self.seen(ids) } else if self.popsUp, self.signals.contains(s.mood), !self.watched, !self.demo { self.onNews(s) }
+        }
+    }
+
+    private func look(for unread: Bool) {
+        guard unread != (glance != nil) else { return }
+        glance?.invalidate()
+        glance = nil
+        guard unread else { return }
+        let t = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { self.inFront(self.board.unread) { [weak self] in self?.seen($0) } } }
+        }
+        t.tolerance = 0.5
+        RunLoop.main.add(t, forMode: .common)
+        glance = t
+    }
+
+    /// Which of these sessions is on screen right now, with somebody there to see it.
+    func inFront(_ all: [Board.Session], _ done: @escaping @MainActor (Set<String>) -> Void) {
+        let away = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        guard away < 30, let front = NSWorkspace.shared.frontmostApplication else { return done([]) }
+        let here = all.compactMap { s in s.pid.flatMap(Self.home).flatMap { $0.app == front ? (s.id, $0.tty) : nil } }
+        guard !here.isEmpty else { return done([]) }
+        let script: String
+        switch front.bundleIdentifier {
+        case "com.googlecode.iterm2": script = "tell application id \"com.googlecode.iterm2\" to tty of current session of current window"
+        case "com.apple.Terminal": script = "tell application id \"com.apple.Terminal\" to tty of selected tab of front window"
+        // Other apps don't say which session they show, so being in the app has to do.
+        default: return done(Set(here.map(\.0)))
+        }
+        guard mayAsk(front) else { return done([]) }
+        let p = Process(), words = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", script]
+        p.standardOutput = words
+        p.standardError = FileHandle.nullDevice
+        p.terminationHandler = { _ in
+            let tty = String(decoding: words.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async { done(Set(here.filter { $0.1 == tty }.map(\.0))) }
+        }
+        do { try p.run() } catch { done([]) }
+    }
+
+    /// Never brings up the macOS question. That only belongs to a click.
+    private func mayAsk(_ app: NSRunningApplication) -> Bool {
+        guard let id = app.bundleIdentifier, let to = NSAppleEventDescriptor(bundleIdentifier: id).aeDesc else { return false }
+        return AEDeterminePermissionToAutomateTarget(to, typeWildCard, typeWildCard, false) == noErr
+    }
 
     // MARK: What to show
 
@@ -170,6 +240,7 @@ final class Model: ObservableObject {
                 if on, next != .idle { light.show({ Pattern.level(next, $0) }, from: moodStart, smooth: smooth) } else { light.show(nil) }
             }
         }
+        look(for: !board.unread.isEmpty)
         keepAwake(staysAwake && board.count(.working) > 0)
         onChange()
     }
@@ -183,6 +254,7 @@ final class Model: ObservableObject {
 
     /// Goes to the terminal tab a session is in, or at least to its app.
     func open(_ s: Board.Session) {
+        seen([s.id])
         guard let pid = s.pid, let (app, tty) = Self.home(of: pid) else { return problem = "WinkClaude couldn’t find the window for this session." }
         problem = nil
         NSApp.yieldActivation(to: app)
@@ -278,6 +350,6 @@ final class Model: ObservableObject {
         if n > 0 { return n == 1 ? "Claude needs you" : "\(n) sessions need you" }
         if w > 0 { return w == 1 ? "Claude is working" : "\(w) sessions are working" }
         if board.count(.failed) > 0 { return "Something went wrong" }
-        return board.count(.done) > 0 ? "All done" : "All quiet"
+        return board.count(.done) > 1 ? "\(board.count(.done)) sessions are done" : board.count(.done) > 0 ? "All done" : "All quiet"
     }
 }

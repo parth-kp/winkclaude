@@ -15,7 +15,7 @@ WINK_PICTURES=/some/folder WINK_FILM=1 swift test --filter Pictures   # draws th
 
 1. Raise the version and build number in `scripts/build.sh`.
 2. `WINK_KEYS="$KEYS" scripts/build.sh`
-3. `swift scripts/update-manifest.swift "$KEYS/update-key.txt" v1.2.1 dist/WinkClaude.dmg 1.2.1 4 dist/update.json`
+3. `swift scripts/update-manifest.swift "$KEYS/update-key.txt" v1.3.0 dist/WinkClaude.dmg 1.3.0 5 dist/update.json`
 4. Upload both `WinkClaude.dmg` and `update.json`. Every release needs both.
 
 ## How it works

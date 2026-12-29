@@ -15,6 +15,8 @@ public struct Board {
         /// Claude Code names a session after what it is about, which says far more than its folder.
         public var title: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? project }
 
+        public var unread: Bool { mood == .done || mood == .failed }
+
         public var doing: String {
             switch mood {
             case .idle: return "Resting"
@@ -113,6 +115,13 @@ public struct Board {
         sessions.removeAll { s in s.pid.map { !alive($0) } ?? (!listed.contains(s.id) && now.timeIntervalSince(s.since) > 3600) }
     }
 
-    /// Finished and failed sessions settle down once they have been seen.
-    public mutating func seen() { for i in sessions.indices where sessions[i].mood == .done || sessions[i].mood == .failed { sessions[i].mood = .idle } }
+    /// Finished or stopped, and nobody has looked at it since.
+    public var unread: [Session] { sessions.filter(\.unread).sorted { $0.since > $1.since } }
+
+    public mutating func seen(_ ids: Set<String>) { for i in sessions.indices where sessions[i].unread && ids.contains(sessions[i].id) { sessions[i].mood = .idle } }
+
+    /// Sessions that have just begun to need someone, or have just ended.
+    public func news(since old: Board) -> [Session] {
+        sessions.filter { s in s.mood != .idle && s.mood != .working && !old.sessions.contains { $0.id == s.id && $0.mood == s.mood && $0.since == s.since } }
+    }
 }

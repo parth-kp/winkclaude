@@ -78,9 +78,9 @@ import Testing
                         .environment(\.colorScheme, dark ? .dark : .light).compositingGroup().shadow(color: .black.opacity(0.4), radius: 18, y: 10).padding(.trailing, 26)
                     Spacer(minLength: 0)
                 }
-                .frame(width: 400, height: 720)
+                .frame(width: 400, height: 760)
                 .background(LinearGradient(colors: dark ? [Color(red: 0.36, green: 0.4, blue: 0.45), Color(red: 0.12, green: 0.13, blue: 0.16)] : [Color(red: 0.87, green: 0.89, blue: 0.92), Color(red: 0.6, green: 0.64, blue: 0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 400, height: 720), styleMask: [.borderless], backing: .buffered, defer: false)
+                let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 400, height: 760), styleMask: [.borderless], backing: .buffered, defer: false)
                 w.isReleasedWhenClosed = false
                 w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 let host = NSHostingView(rootView: v)
@@ -88,8 +88,8 @@ import Testing
                 w.orderBack(nil)
                 try await Task.sleep(for: .milliseconds(700))
                 while !(0.07...0.11).contains((Light.now - m.moodStart).truncatingRemainder(dividingBy: 1.5)) { try await Task.sleep(for: .milliseconds(5)) }
-                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 2160, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-                rep.size = NSSize(width: 400, height: 720)
+                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 2280, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                rep.size = NSSize(width: 400, height: 760)
                 host.cacheDisplay(in: host.bounds, to: rep)
                 try rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("\(page ? "settings" : "sessions")-\(dark ? "dark" : "light").png"))
                 w.close()
@@ -112,8 +112,14 @@ import Testing
                 try save(Panel(model: m) {}.background(dark ? Color(white: 0.17) : Color(white: 0.93)).environment(\.colorScheme, dark ? .dark : .light), name + (page ? "-settings" : ""), 2)
             }
         }
+        for dark in [true, false] {
+            let cards = VStack(spacing: 8) { ForEach(board.sessions.filter { $0.mood == .needs || $0.mood == .done }) { NoteCard(session: $0, open: {}, close: {}) } }
+            try save(cards.padding(24).frame(width: 396).background(Color(white: dark ? 0.3 : 0.75)).environment(\.colorScheme, dark ? .dark : .light), "popups-\(dark ? "dark" : "light")", 2)
+        }
+        let running = Model(light: Light(real: false, pretend: true), board: { var b = board; b.take(Signal(event: "PostToolUse", session: "2", cwd: "", tool: "Bash", detail: nil)); return b }(), connected: true)
+        try save(Panel(model: running) {}.background(Color(white: 0.17)).environment(\.colorScheme, .dark), "panel-unread", 2)
         let looks: [Eyes] = [.still(.idle), .at(.working, 1.5), .at(.working, 4), .still(.needs), .still(.failed), .still(.done), Eyes()]
-        let icons = HStack(spacing: 14) { ForEach(looks.indices, id: \.self) { Image(nsImage: EyesIcon.image(looks[$0])) } }.padding(10).background(.white)
+        let icons = HStack(spacing: 14) { ForEach(looks.indices, id: \.self) { Image(nsImage: EyesIcon.image(looks[$0], dot: $0 % 2 == 1)) } }.padding(10).background(.white)
         try save(icons, "icons", 4)
     }
 }
@@ -166,6 +172,11 @@ import Testing
     var b = Board()
     b.take([.init(id: "x", cwd: "/tmp", name: nil, pid: me, status: "busy", at: Date())], alive: { _ in true })
     let m = Model(light: Light(real: false), board: b)
+    var looked: Set<String>?
+    m.inFront(b.sessions) { looked = $0 }
+    try await Task.sleep(for: .seconds(1.5))
+    print("on screen now:", looked.map { $0.isEmpty ? "no" : "yes" } ?? "no answer")
+    #expect(looked != nil)
     m.open(b.sessions[0])
     try await Task.sleep(for: .seconds(2))
     #expect(m.problem == nil)

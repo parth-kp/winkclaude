@@ -1,6 +1,29 @@
 import SwiftUI
 import WinkCore
 
+/// One colour for each state. The words beside it always say the same thing.
+enum Tint {
+    static func of(_ m: Mood) -> Color { switch m { case .needs: needs; case .working: working; case .done: done; case .failed: failed; case .idle: .secondary } }
+    private static let needs = shade(0xB85300, 0xFF9F0A), working = shade(0x0A60C2, 0x4DA3FF), done = shade(0x1B7A36, 0x32D35B), failed = shade(0xC42B22, 0xFF6961)
+    private static func shade(_ l: Int, _ d: Int) -> Color {
+        Color(nsColor: NSColor(name: nil) { a in
+            let v = a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? d : l
+            return NSColor(srgbRed: Double(v >> 16) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, alpha: 1)
+        })
+    }
+}
+
+/// "Finished · twining", with the first part in its colour.
+struct Status: View {
+    let session: Board.Session
+    var time: String?
+
+    var body: some View {
+        let rest = [session.title == session.project ? nil : session.project, time].compactMap { $0 }
+        (Text(session.doing).foregroundStyle(Tint.of(session.mood)).fontWeight(session.mood == .idle ? .regular : .medium) + Text(rest.map { " · " + $0 }.joined()).foregroundStyle(.secondary))
+    }
+}
+
 struct Panel: View {
     @ObservedObject var model: Model
     let intro: () -> Void
@@ -25,11 +48,11 @@ struct Panel: View {
     }
 
     @ViewBuilder private func home(_ now: Date) -> some View {
-        let lead = lead, rows = live.filter { $0.id != lead?.id }
+        let lead = lead, rest = live.filter { $0.id != lead?.id }, unread = rest.filter(\.unread), rows = rest.filter { !$0.unread }
         VStack(spacing: 0) {
             Face(em: 66) { model.connected ? model.eyes() : .awake(Light.now) }.frame(height: 116)
             Text(title).font(.system(size: 23, weight: .semibold)).tracking(-0.4).lineLimit(2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Text(note(now)).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
+            Group { if let s = lead, model.connected { Status(session: s, time: span(now.timeIntervalSince(s.since))) } else { Text(note).foregroundStyle(.secondary) } }.font(.system(size: 13)).multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
             if !model.connected { Button("Connect Claude Code") { model.connect() }.buttonStyle(Pill(wide: true)).padding(.top, 18) } else if let s = lead ?? (model.board.mood == .needs ? live.first : nil) {
                 Button("Open session") { model.open(s) }.buttonStyle(Pill(wide: true)).padding(.top, 18).keyboardShortcut(.defaultAction)
             }
@@ -37,11 +60,25 @@ struct Panel: View {
         }
         .padding(.horizontal, 8).padding(.bottom, 14)
         VStack(spacing: 0) {
-            let list = VStack(spacing: 0) { ForEach(rows) { s in Row(session: s, now: now) { model.open(s) } } }
-            if rows.count > 5 { ScrollView { list }.frame(height: 270) } else { list }
-            if !resting.isEmpty { rest(now, alone: rows.isEmpty && lead == nil) }
+            if !unread.isEmpty {
+                HStack {
+                    Text("\(unread.count) to read").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Mark as read") { model.seen(Set(unread.map(\.id))) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10).frame(height: 30)
+                list(unread, now)
+                if !rows.isEmpty { Text("Still going").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 30) }
+            }
+            list(rows, now)
+            if !resting.isEmpty { self.rest(now, alone: rest.isEmpty && lead == nil) }
         }
         foot
+    }
+
+    @ViewBuilder private func list(_ all: [Board.Session], _ now: Date) -> some View {
+        let rows = VStack(spacing: 0) { ForEach(all) { s in Row(session: s, now: now) { model.open(s) } } }
+        if all.count > 4 { ScrollView { rows }.frame(height: 220) } else { rows }
     }
 
     @ViewBuilder private var trouble: some View {
@@ -54,9 +91,8 @@ struct Panel: View {
         return switch s.mood { case .needs: "\(s.title) needs you"; case .failed: "\(s.title) hit a problem"; default: "\(s.title) is done" }
     }
 
-    private func note(_ now: Date) -> String {
+    private var note: String {
         guard model.connected else { return "Connect Claude Code, and these eyes will tell you how it’s doing." }
-        if let s = lead { return [s.doing, s.title == s.project ? nil : s.project, span(now.timeIntervalSince(s.since))].compactMap { $0 }.joined(separator: " · ") }
         switch model.board.mood {
         case .needs: return "Winking until you answer"
         case .working: return "Nothing needs you right now"
@@ -108,7 +144,7 @@ struct Panel: View {
                     dot.frame(width: 9, height: 9)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(session.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1)
-                        Text(session.title == session.project ? session.doing : "\(session.doing) · \(session.project)").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Status(session: session).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 4)
                     Text(time).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
@@ -117,15 +153,11 @@ struct Panel: View {
             }
             .buttonStyle(Tile()).help(session.cwd)
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-            .accessibilityLabel("\(session.title), \(session.doing), \(session.project), \(time)")
+            .accessibilityLabel("\(session.title), \(session.doing)\(session.unread ? ", not read yet" : ""), \(session.project), \(time)")
         }
 
         @ViewBuilder private var dot: some View {
-            switch session.mood {
-            case .needs, .failed: Circle().fill(.primary)
-            case .working: Circle().fill(.primary.opacity(0.45))
-            default: Circle().strokeBorder(.primary.opacity(0.4), lineWidth: 1.5)
-            }
+            if session.mood == .idle { Circle().strokeBorder(.primary.opacity(0.4), lineWidth: 1.5) } else { Circle().fill(Tint.of(session.mood)) }
         }
 
         private var time: String { span(now.timeIntervalSince(session.mood == .working ? session.turn ?? session.since : session.mood == .idle ? session.last : session.since), exact: session.mood == .working) }
@@ -156,6 +188,8 @@ struct Panel: View {
                 } else {
                     line("Caps Lock light", "Not available on this Mac. The eyes in the menu bar show the same signals.") { EmptyView() }
                 }
+                Divider()
+                line("Pop-ups", nil) { toggle("Pop-ups", \.popsUp) }.help("A small note under the eyes when Claude finishes or needs you")
                 Divider()
                 line("Keep Mac awake", nil) { toggle("Keep Mac awake", \.staysAwake) }.help("Only while Claude is working and the lid is open")
                 Divider()
@@ -189,7 +223,10 @@ struct Panel: View {
                     Text(on ? "On" : "Off").font(.system(size: 11, weight: .semibold)).foregroundStyle(on ? .primary : .secondary)
                 }
                 Spacer(minLength: 0)
-                Text(title).font(.system(size: 13.5, weight: .semibold))
+                HStack(spacing: 6) {
+                    Circle().fill(on ? Tint.of(m) : .secondary.opacity(0.5)).frame(width: 7, height: 7)
+                    Text(title).font(.system(size: 13.5, weight: .semibold))
+                }
                 Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading).frame(height: 88).contentShape(.rect)

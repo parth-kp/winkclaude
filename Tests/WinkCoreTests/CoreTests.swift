@@ -110,7 +110,8 @@ private let mine = """
         b.take(s("PostToolUse", tool: "Bash"), after(4)); #expect(b.mood == .working)
         #expect(b.sessions[0].turn == after(1))
         b.take(s("Stop"), after(5)); #expect(b.mood == .done)
-        b.seen(); #expect(b.mood == .idle)
+        b.seen(["other"]); #expect(b.mood == .done)
+        b.seen(["a"]); #expect(b.mood == .idle)
         b.take(s("SessionEnd"), after(6)); #expect(b.sessions.isEmpty)
     }
     @Test func aHelperWorkingDoesNotHideAQuestion() {
@@ -141,6 +142,23 @@ private let mine = """
         #expect(Eyes.at(.idle, 0).shape == .sleep && Eyes.at(.done, 5).shape == .smile && Eyes.still(.needs).right == 0)
         let shut = Eyes.blink(.at(.working, 1), .at(.done, 0), 0.5)
         #expect(shut.left == 0 && shut.right == 0)
+    }
+    @Test func finishedStaysUnreadWhileOthersWork() {
+        let old = play([s("UserPromptSubmit", "a"), s("UserPromptSubmit", "b")])
+        var b = old
+        b.take(s("Stop", "a"), after(9))
+        #expect(b.mood == .working && b.unread.map(\.id) == ["a"] && b.news(since: old).map(\.id) == ["a"])
+        b.take([.init(id: "a", cwd: "/x", name: nil, pid: 1, status: "idle", at: after(10)), .init(id: "b", cwd: "/x", name: nil, pid: 1, status: "busy", at: after(10))], alive: { _ in true }, after(500))
+        #expect(b.unread.map(\.id) == ["a"] && b.news(since: b).isEmpty)
+        let before = b
+        b.take(s("PermissionRequest", "b", tool: "Bash"), after(600))
+        #expect(b.news(since: before).map(\.id) == ["b"] && b.unread.count == 1)
+        b.seen(["a", "b"])
+        #expect(b.unread.isEmpty && b.mood == .needs)
+        b.take(s("UserPromptSubmit", "a"), after(601)); b.take(s("Stop", "a"), after(602))
+        #expect(b.unread.count == 1)
+        b.take(s("UserPromptSubmit", "a"), after(603))
+        #expect(b.unread.isEmpty)
     }
     @Test func signalsCanBeSwitchedOff() {
         let b = play([s("UserPromptSubmit", "a"), s("PermissionRequest", "b", tool: "Bash"), s("StopFailure", "c")]), all: Set<Mood> = [.working, .needs, .done, .failed]
